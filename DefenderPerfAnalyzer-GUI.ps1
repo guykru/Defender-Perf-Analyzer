@@ -22,24 +22,33 @@
     Voraussetzungen
       Admin-PC : Windows PowerShell 5.1 oder PowerShell 7 (Windows), fuer lokale Auswertung Defender-Plattform >= 4.18.2108.7
       Worker   : WinRM/PowerShell Remoting, lokale Adminrechte, Defender-Plattform >= 4.18.2108.7, wpr.exe (ab Server 2016 vorhanden)
-    Das Tool misst nur Antivirus-Scans (Microsoft-Antimalware-Engine), nicht DLP-Klassifizierung oder EDR (MsSense).
+    Die WPR-Aufnahme (Performance Analyzer) erfasst nur Antivirus-Scans, nicht DLP-Klassifizierung oder EDR (MsSense).
+    Die Ressourcenmessung erfasst alle Defender-Prozesse inkl. MsSense.
+    Tests: Invoke-Pester ./tests (laedt das Skript mit -NoGui).
 #>
 
+[CmdletBinding()]
+param(
+    # Nur fuer Tests: laedt Typen und Kernfunktionen (dot-sourcen), ohne die Oberflaeche zu starten
+    [switch]$NoGui
+)
+
 #region Start in STA sicherstellen (WPF)
-if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
+if (-not $NoGui -and [System.Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
     $exe = (Get-Process -Id $PID).Path
     Start-Process -FilePath $exe -ArgumentList @('-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
     return
 }
 #endregion
 
-Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
+if (-not $NoGui) { Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms }
 
 #region Sortierung fuer Tabellen mit PowerShell-Objekten (Zahlen numerisch, Text alphabetisch, leere Werte am Ende)
 if (-not ('DefPerfGui.PSPropertyComparer' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Management.Automation;
 
@@ -81,6 +90,9 @@ namespace DefPerfGui {
             if (s != null) {
                 s = s.Trim();
                 if (s.EndsWith("%")) s = s.Substring(0, s.Length - 1).Trim();
+                // Verhaeltnis "1 : 9.5" nach dem Wert hinter dem Doppelpunkt sortieren
+                int colon = s.IndexOf(':');
+                if (colon > 0 && s.Substring(0, colon).Trim() == "1") s = s.Substring(colon + 1).Trim();
                 return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out d);
             }
             return false;
@@ -95,10 +107,48 @@ namespace DefPerfGui {
             double dx, dy;
             bool nx = TryNumber(vx, out dx), ny = TryNumber(vy, out dy);
             if (nx && ny) return _dir * dx.CompareTo(dy);
-            if (nx) return _dir * -1;   // Zahlen vor Text
-            if (ny) return _dir * 1;
+            if (nx) return -1;          // Zahlen immer vor Text, unabhaengig von der Richtung
+            if (ny) return 1;
             return _dir * string.Compare(vx.ToString(), vy.ToString(), StringComparison.CurrentCultureIgnoreCase);
         }
+    }
+
+    // Kompilierter Zeilenfilter fuer die Tabellen (schnell auch bei mehreren 100'000 Zeilen)
+    public class RowFilter {
+        public string Text;
+        public Dictionary<string, string[]> Include = new Dictionary<string, string[]>();   // Eigenschaft -> erlaubte Werte (fehlt die Eigenschaft: kein Ausschluss)
+        public Dictionary<string, string[]> Exclude = new Dictionary<string, string[]>();   // Eigenschaft -> ausgeschlossene Werte
+        public Dictionary<string, bool> SkipProps = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase); // bei der Textsuche ignorieren
+
+        private static string Str(PSPropertyInfo p) {
+            object v;
+            try { v = p.Value; } catch { return ""; }
+            return v == null ? "" : Convert.ToString(v, CultureInfo.InvariantCulture);
+        }
+        private static bool Contains(string[] values, string s) {
+            foreach (string x in values) if (string.Equals(x, s, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+        public bool Match(object o) {
+            if (o == null) return false;
+            PSObject pso = o as PSObject;
+            if (pso == null) pso = PSObject.AsPSObject(o);
+            foreach (KeyValuePair<string, string[]> kv in Include) {
+                PSPropertyInfo p = pso.Properties[kv.Key];
+                if (p != null && !Contains(kv.Value, Str(p))) return false;
+            }
+            foreach (KeyValuePair<string, string[]> kv in Exclude) {
+                PSPropertyInfo p = pso.Properties[kv.Key];
+                if (p != null && Contains(kv.Value, Str(p))) return false;
+            }
+            if (string.IsNullOrWhiteSpace(Text)) return true;
+            foreach (PSPropertyInfo p in pso.Properties) {
+                if (SkipProps.ContainsKey(p.Name)) continue;
+                if (Str(p).IndexOf(Text, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            return false;
+        }
+        public Predicate<object> ToPredicate() { return new Predicate<object>(Match); }
     }
 }
 '@
@@ -133,6 +183,12 @@ $CoreBlock = {
     function Write-Log {
         param([string]$Message, [string]$Level = 'INFO')
         $sync.Log.Enqueue(('{0:HH:mm:ss} [{1}] {2}' -f (Get-Date), $Level, $Message))
+    }
+
+    function Get-Utf8Bom {
+        # Windows PowerShell 5.1 schreibt bei UTF8 ein BOM, PowerShell 7 nur mit utf8BOM (Excel braucht das BOM fuer Umlaute)
+        if ($PSVersionTable.PSVersion.Major -ge 6) { return 'utf8BOM' }
+        return 'UTF8'
     }
 
     function Get-ShortName {
@@ -261,23 +317,32 @@ $CoreBlock = {
     }
 
     function New-CompareTable {
+        # Pivot: eine Zeile pro Schluessel, eine Spalte (Scanzeit ms) pro Worker; Summen in einem Durchlauf
         param([object[]]$Rows, [string[]]$Workers, [int]$Take)
         if (-not $Rows) { return @() }
-        $table = foreach ($g in ($Rows | Group-Object Key)) {
-            $o = [ordered]@{ Key = $g.Name }
-            $sum = 0.0; $present = 0
+        $sums = @{}; $totals = @{}; $names = @{}
+        foreach ($r in $Rows) {
+            $k = "$($r.Key)"
+            $v = [double]$r.TotalDuration_ms
+            if (-not $sums.ContainsKey($k)) { $sums[$k] = @{}; $totals[$k] = 0.0; $names[$k] = $k }
+            $sums[$k][$r.Worker] = [double]$sums[$k][$r.Worker] + $v
+            $totals[$k] += $v
+        }
+        $topKeys = @($totals.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First $Take | ForEach-Object Key)
+        $table = foreach ($k in $topKeys) {
+            $o = [ordered]@{ Key = $names[$k] }
+            $present = 0
             foreach ($w in $Workers) {
-                $val = ($g.Group | Where-Object Worker -eq $w | Measure-Object TotalDuration_ms -Sum).Sum
-                if ($null -ne $val -and $val -gt 0) { $present++ } else { $val = 0 }
-                $o[(Get-ColumnName $w)] = [math]::Round([double]$val, 1)
-                $sum += $val
+                $val = [double]$sums[$k][$w]
+                if ($val -gt 0) { $present++ }
+                $o[(Get-ColumnName $w)] = [math]::Round($val, 1)
             }
-            $o['Summe_ms'] = [math]::Round($sum, 1)
-            $o['Mittel_ms'] = [math]::Round($sum / [math]::Max($Workers.Count, 1), 1)
+            $o['Summe_ms'] = [math]::Round($totals[$k], 1)
+            $o['Mittel_ms'] = [math]::Round($totals[$k] / [math]::Max($Workers.Count, 1), 1)
             $o['Anzahl_Worker'] = $present
             [pscustomobject]$o
         }
-        @($table | Sort-Object Summe_ms -Descending | Select-Object -First $Take)
+        @($table)
     }
 
     function Get-ReportParams {
@@ -494,13 +559,13 @@ $CoreBlock = {
             'All_TopScans'          = $Results.AllScans
         }
         $written = New-Object System.Collections.Generic.List[string]
-        Set-Content -Path (Join-Path $Folder 'Hinweise.txt') -Value $Results.Hints -Encoding UTF8
+        Set-Content -Path (Join-Path $Folder 'Hinweise.txt') -Value $Results.Hints -Encoding (Get-Utf8Bom)
         if ($Settings.ExportCsv) {
             foreach ($name in $sets.Keys) {
                 $data = @($sets[$name])
                 if ($data.Count -eq 0) { continue }
                 $file = Join-Path $Folder "$name.csv"
-                $data | Export-Csv -Path $file -NoTypeInformation -Encoding UTF8 -Delimiter ([char]$Settings.CsvDelimiter)
+                $data | Export-Csv -Path $file -NoTypeInformation -Encoding (Get-Utf8Bom) -Delimiter ([char]$Settings.CsvDelimiter)
                 $written.Add($file)
             }
         }
@@ -550,9 +615,10 @@ $CoreBlock = {
         $name = $p.GetAttribute('Name'); $level = $p.GetAttribute('DetailLevel')
         $sel = if ($level) { "$name.$level" } else { $name }
         [pscustomobject]@{
-            Arg      = "$($f.FullName)!$sel"
-            FileMode = ($p.GetAttribute('LoggingMode') -eq 'File')
-            Name     = "$($f.Name)!$sel"
+            Arg        = "$($f.FullName)!$sel"
+            FileMode   = ($p.GetAttribute('LoggingMode') -eq 'File')
+            Name       = "$($f.Name)!$sel"
+            Candidates = $profiles.Count
         }
     }
 
@@ -598,7 +664,7 @@ $CoreBlock = {
     }
 
     function Remote-Check {
-        param($RemoteDir, $HelperText)
+        param($RemoteDir, $HelperText, $MaxEtlMB)
         . ([scriptblock]::Create($HelperText))
         $m = New-Object System.Collections.Generic.List[string]; $ok = $true
         $plat = $null; $rtp = $null
@@ -609,19 +675,32 @@ $CoreBlock = {
         if (-not (Get-Command wpr.exe -ErrorAction SilentlyContinue)) { $ok = $false; $m.Add('wpr.exe nicht gefunden') }
         $prof = $null; try { $prof = Find-MpWprp } catch {}
         if (-not $prof) { $m.Add('Defender-WPR-Profil nicht gefunden (Fallback moeglich)') }
+        elseif ($prof.Candidates -gt 1) { $m.Add("WPR-Profil nicht eindeutig ($($prof.Candidates) Profile in der Datei), verwendet: $($prof.Name)") }
         $free = $null
         try {
             $root = [IO.Path]::GetPathRoot($RemoteDir)
             $d = Get-PSDrive -Name $root.Substring(0, 1) -ErrorAction Stop
             $free = [math]::Round($d.Free / 1GB, 1)
-            if ($free -lt 2) { $m.Add("Wenig Platz auf $root ($free GB)") }
+            $need = [math]::Max(2, [double]$MaxEtlMB / 1024)
+            if ($free -lt $need) { $m.Add("Wenig Platz auf $root ($free GB frei, Limit pro Aufnahme $([math]::Round($need, 1)) GB)") }
+        } catch { $m.Add("Laufwerk fuer $RemoteDir nicht gefunden"); $ok = $false }
+        # Citrix PVS: Aufnahmen auf dem Systemlaufwerk landen im Schreibcache (best effort, Registry-Werte nicht offiziell dokumentiert)
+        $cache = ''
+        try {
+            $pvs = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\bnistack\PvsAgent' -ErrorAction Stop
+            $types = @{ 0 = 'Private Image'; 1 = 'Cache auf Server'; 3 = 'Cache im RAM'; 4 = 'Cache auf Geraete-Disk'; 9 = 'Cache im RAM mit Ueberlauf auf Disk' }
+            $t = $pvs.WriteCacheType
+            $cache = if ($null -ne $t -and $types.ContainsKey([int]$t)) { "PVS: $($types[[int]$t])" } else { "PVS: Cache-Typ $t" }
+            if ("$RemoteDir".Substring(0, 2) -ieq $env:SystemDrive -and [int]$t -ne 0) {
+                $m.Add("Ablageordner liegt auf dem PVS-Systemlaufwerk $($env:SystemDrive): ETL-Daten belasten den Schreibcache. Persistente Cache-Disk verwenden (Einstellungen)")
+            }
         } catch {}
         $os = (Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue).Caption
         [pscustomobject]@{
             Ok        = $ok
             Plattform = $plat
             Profil    = $(if ($prof) { $prof.Name } else { '-' })
-            Info      = ('{0}; {1} GB frei' -f $os, $free)
+            Info      = ((@($os, "$free GB frei", $cache) | Where-Object { $_ }) -join '; ')
             Meldung   = ($m -join '; ')
         }
     }
@@ -631,24 +710,34 @@ $CoreBlock = {
         . ([scriptblock]::Create($HelperText))
         $null = New-Item -ItemType Directory -Path $RemoteDir -Force
         $prof = $null; try { $prof = Find-MpWprp } catch {}
+        $ownWprp = $null
         if (-not $prof -and $AllowFallback) {
-            $wprp = Join-Path $RemoteDir 'DefenderPerfGui.wprp'
-            Set-Content -Path $wprp -Value $FallbackXml -Encoding UTF8
-            $prof = [pscustomobject]@{ Arg = "$wprp!DefPerfGui.Verbose"; FileMode = $true; Name = 'Fallback-Profil (eigenes)' }
+            $ownWprp = Join-Path $RemoteDir 'DefenderPerfGui.wprp'
+            Set-Content -Path $ownWprp -Value $FallbackXml -Encoding UTF8
+            $prof = [pscustomobject]@{ Arg = "$ownWprp!DefPerfGui.Verbose"; FileMode = $true; Name = 'Fallback-Profil (eigenes)' }
         }
-        if (-not $prof) { return [pscustomobject]@{ Ok = $false; Profil = '-'; Meldung = 'Kein WPR-Profil gefunden' } }
+        if (-not $prof) { return [pscustomobject]@{ Ok = $false; Profil = '-'; TempTo = $false; Meldung = 'Kein WPR-Profil gefunden' } }
         if ($CancelExisting) {
             & wpr.exe -cancel -instancename $Instance 2>&1 | Out-Null
             & wpr.exe -cancel -instancename 'MSFT_MpPerformanceRecording' 2>&1 | Out-Null
         }
-        $wprArgs = @('-start', $prof.Arg)
-        if ($prof.FileMode) { $wprArgs += '-filemode' }
-        $wprArgs += @('-instancename', $Instance)
-        $out = & wpr.exe @wprArgs 2>&1 | Out-String
-        $code = $LASTEXITCODE
+        $base = @('-start', $prof.Arg)
+        if ($prof.FileMode) { $base += '-filemode' }
+        $tempTo = $false; $code = 1; $out = ''
+        if ($prof.FileMode) {
+            # Temporaere Trace-Dateien in den Ablageordner legen (statt ins Standardverzeichnis auf C:)
+            $out = & wpr.exe @base -recordtempto $RemoteDir -instancename $Instance 2>&1 | Out-String
+            $code = $LASTEXITCODE; $tempTo = ($code -eq 0)
+        }
+        if ($code -ne 0) {
+            $out = & wpr.exe @base -instancename $Instance 2>&1 | Out-String
+            $code = $LASTEXITCODE
+        }
+        if ($code -ne 0 -and $ownWprp) { Remove-Item -LiteralPath $ownWprp -Force -ErrorAction SilentlyContinue }
         [pscustomobject]@{
             Ok      = ($code -eq 0)
             Profil  = $prof.Name
+            TempTo  = $tempTo
             Meldung = $(if ($code -eq 0) { 'Aufnahme laeuft' } else { ("wpr Exitcode {0}: {1}" -f $code, $out.Trim()) })
         }
     }
@@ -660,31 +749,64 @@ $CoreBlock = {
         $out = & wpr.exe -stop $etl -instancename $Instance 2>&1 | Out-String
         $code = $LASTEXITCODE
         $exists = Test-Path -LiteralPath $etl
+        $ok = ($code -eq 0 -and $exists)
+        $size = $(if ($exists) { [math]::Round((Get-Item -LiteralPath $etl).Length / 1MB, 1) } else { $null })
+        if (-not $ok) {
+            # Stop fehlgeschlagen: sicherstellen, dass keine Aufnahme weiterlaeuft und keine Teil-Datei liegen bleibt
+            & wpr.exe -cancel -instancename $Instance 2>&1 | Out-Null
+            if ($exists) { Remove-Item -LiteralPath $etl -Force -ErrorAction SilentlyContinue }
+        }
         [pscustomobject]@{
-            Ok      = ($code -eq 0 -and $exists)
+            Ok      = $ok
             Path    = $etl
             Name    = $name
-            SizeMB  = $(if ($exists) { [math]::Round((Get-Item -LiteralPath $etl).Length / 1MB, 1) } else { $null })
-            Meldung = $(if ($code -eq 0) { 'Aufnahme gespeichert' } else { ("wpr Exitcode {0}: {1}" -f $code, $out.Trim()) })
+            SizeMB  = $size
+            Meldung = $(if ($ok) { 'Aufnahme gespeichert' } else { ("wpr Exitcode {0}: {1}" -f $code, $out.Trim()) })
         }
     }
 
-    function Remote-Cancel {
-        param($Instance)
-        & wpr.exe -cancel -instancename $Instance 2>&1 | Out-Null
-        $true
+    function Remote-Size {
+        # Groesse aller Dateien im Ablageordner (MB), fuer die Groessenueberwachung waehrend der Aufnahme
+        param($RemoteDir)
+        $sum = 0
+        if (Test-Path -LiteralPath $RemoteDir) {
+            $sum = (Get-ChildItem -LiteralPath $RemoteDir -File -Recurse -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+        }
+        [pscustomobject]@{ MB = [math]::Round([double]$sum / 1MB, 0) }
+    }
+
+    function Remote-Cleanup {
+        # Bricht eine evtl. laufende Aufnahme ab und entfernt die Dateien des Tools im Ablageordner.
+        # $EtlPattern: z.B. '{0}_2026-11-30_0900.etl' ({0} = Computername) oder '*.etl'; leer = keine ETL loeschen
+        param($RemoteDir, $Instance, $Cancel, $EtlPattern)
+        $msg = New-Object System.Collections.Generic.List[string]
+        if ($Cancel) {
+            & wpr.exe -cancel -instancename $Instance 2>&1 | Out-Null
+            if ($LASTEXITCODE -eq 0) { $msg.Add('Aufnahme abgebrochen') }
+        }
+        if (Test-Path -LiteralPath $RemoteDir) {
+            $wprp = Join-Path $RemoteDir 'DefenderPerfGui.wprp'
+            if (Test-Path -LiteralPath $wprp) { Remove-Item -LiteralPath $wprp -Force -ErrorAction SilentlyContinue }
+            if ($EtlPattern) {
+                $files = @(Get-ChildItem -LiteralPath $RemoteDir -Filter ($EtlPattern -f $env:COMPUTERNAME) -File -ErrorAction SilentlyContinue)
+                foreach ($f in $files) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
+                if ($files.Count) { $msg.Add("$($files.Count) ETL-Datei(en) geloescht") }
+            }
+            if (-not (Get-ChildItem -LiteralPath $RemoteDir -Force -ErrorAction SilentlyContinue)) {
+                Remove-Item -LiteralPath $RemoteDir -Force -ErrorAction SilentlyContinue
+            }
+        }
+        [pscustomobject]@{ Ok = $true; Meldung = $(if ($msg.Count) { $msg -join '; ' } else { 'nichts zu tun' }) }
     }
 
     function Remote-Analyze {
-        param($EtlPath, $ReportParams)
-        Get-MpPerformanceReport -Path $EtlPath -Raw @ReportParams | ConvertTo-Json -Depth 12 -Compress
-    }
-
-    function Remote-Delete {
-        param($Path)
-        Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
-        $wprp = Join-Path (Split-Path $Path) 'DefenderPerfGui.wprp'
-        if (Test-Path $wprp) { Remove-Item -LiteralPath $wprp -Force -ErrorAction SilentlyContinue }
+        param($RemoteDir, $Stamp, $ReportParams)
+        $etl = Join-Path $RemoteDir ('{0}_{1}.etl' -f $env:COMPUTERNAME, $Stamp)
+        try {
+            $json = Get-MpPerformanceReport -Path $etl -Raw @ReportParams -ErrorAction Stop | ConvertTo-Json -Depth 12 -Compress
+            [pscustomobject]@{ Json = ($json -join ''); Error = $null }
+        }
+        catch { [pscustomobject]@{ Json = $null; Error = "$($_.Exception.Message)" } }
     }
 
     #----- Verbindungen -----
@@ -694,8 +816,10 @@ $CoreBlock = {
         $p = @{ ComputerName = $Servers; ThrottleLimit = [int]$Settings.ThrottleLimit; ErrorAction = 'SilentlyContinue'; ErrorVariable = 'sessErr' }
         if ($Credential) { $p.Credential = $Credential }
         $sess = @(New-PSSession @p)
+        $have = @{}
+        foreach ($x in $sess) { $have[$x.ComputerName] = $true }
         foreach ($s in $Servers) {
-            if (-not ($sess | Where-Object { $_.ComputerName -eq $s })) {
+            if (-not $have.ContainsKey($s)) {
                 $msg = ($sessErr | Where-Object { $_.Exception.Message -match [regex]::Escape($s) } | Select-Object -First 1).Exception.Message
                 if (-not $msg) { $msg = 'Verbindung fehlgeschlagen (WinRM, DNS, Firewall oder Berechtigung pruefen)' }
                 $msg = ($msg -split "`n")[0].Trim()
@@ -706,25 +830,40 @@ $CoreBlock = {
         return $sess
     }
 
-    function Repair-Sessions {
-        param($Sessions, $Settings, $Credential)
+    function Get-LiveSessions {
+        # Liefert pro Servername eine offene Sitzung dieses Runspace; abgebrochene Sitzungen werden neu aufgebaut
+        param([string[]]$Names, $Credential)
         $out = New-Object System.Collections.Generic.List[object]
-        foreach ($s in $Sessions) {
-            if ($s.State -eq 'Opened') { $out.Add($s); continue }
-            Remove-PSSession $s -ErrorAction SilentlyContinue
-            $p = @{ ComputerName = $s.ComputerName; ErrorAction = 'SilentlyContinue' }
-            if ($Credential) { $p.Credential = $Credential }
-            $n = New-PSSession @p
-            if ($n) { $out.Add($n); Write-Log "$($s.ComputerName): Sitzung neu aufgebaut" }
-            else { Set-ServerStatus $s.ComputerName @{ Status = 'Verbindung verloren' } }
+        $byName = @{}
+        foreach ($x in @(Get-PSSession)) {
+            if (-not $byName.ContainsKey($x.ComputerName)) { $byName[$x.ComputerName] = New-Object System.Collections.Generic.List[object] }
+            $byName[$x.ComputerName].Add($x)
+        }
+        foreach ($n in $Names) {
+            $s = $null
+            if ($byName.ContainsKey($n)) {
+                $s = $byName[$n] | Where-Object { $_.State -eq 'Opened' } | Select-Object -First 1
+                if (-not $s) { $byName[$n] | Remove-PSSession -ErrorAction SilentlyContinue }
+            }
+            if (-not $s) {
+                $p = @{ ComputerName = $n; ErrorAction = 'SilentlyContinue' }
+                if ($Credential) { $p.Credential = $Credential }
+                $s = New-PSSession @p
+                if ($s) { Write-Log "$n : Sitzung neu aufgebaut" } else { Set-ServerStatus $n @{ Status = 'Verbindung verloren' } }
+            }
+            if ($s) { $out.Add($s) }
         }
         return $out.ToArray()
     }
 
     function Invoke-OnSessions {
-        param($Sessions, [scriptblock]$Block, [object[]]$ArgList, $Settings)
-        if (-not $Sessions) { return @() }
-        $res = @(Invoke-Command -Session $Sessions -ScriptBlock $Block -ArgumentList $ArgList -ThrottleLimit ([int]$Settings.ThrottleLimit) -ErrorAction SilentlyContinue -ErrorVariable invErr)
+        # -All: alle Sitzungen gleichzeitig (fuer Schritte, die auf allen Workern zur selben Zeit laufen muessen)
+        param($Sessions, [scriptblock]$Block, [object[]]$ArgList, $Settings, [switch]$All)
+        $Sessions = @($Sessions | Where-Object { $_ })
+        if (-not $Sessions.Count) { return @() }
+        $throttle = [int]$Settings.ThrottleLimit
+        if ($All) { $throttle = [math]::Max($throttle, $Sessions.Count) }
+        $res = @(Invoke-Command -Session $Sessions -ScriptBlock $Block -ArgumentList $ArgList -ThrottleLimit $throttle -ErrorAction SilentlyContinue -ErrorVariable invErr)
         foreach ($e in @($invErr)) {
             $cn = $e.OriginInfo.PSComputerName
             if (-not $cn) { $cn = "$($e.TargetObject)" }
@@ -744,7 +883,7 @@ $CoreBlock = {
         foreach ($srv in $A.Servers) { Set-ServerStatus $srv @{ Status = 'Verbinde...' } }
         $sessions = Open-Sessions -Servers $A.Servers -Settings $S -Credential $A.Credential
         try {
-            $res = Invoke-OnSessions -Sessions $sessions -Block ${function:Remote-Check} -ArgList @($S.RemoteFolder, (Get-HelperText)) -Settings $S
+            $res = Invoke-OnSessions -Sessions $sessions -Block ${function:Remote-Check} -ArgList @($S.RemoteFolder, (Get-HelperText), $S.MaxEtlMB) -Settings $S
             foreach ($r in $res) {
                 $status = if ($r.Ok) { 'Bereit' } else { 'Pruefen' }
                 $msg = (@($r.Info, $r.Meldung) | Where-Object { $_ }) -join ' | '
@@ -752,9 +891,28 @@ $CoreBlock = {
                 Write-Log ("{0}: {1} – {2}" -f $r.PSComputerName, $status, $msg)
             }
         }
-        finally { if ($sessions) { Remove-PSSession $sessions -ErrorAction SilentlyContinue } }
+        finally { Get-PSSession | Remove-PSSession -ErrorAction SilentlyContinue }
         $ready = @($sync.Servers | Where-Object Status -eq 'Bereit').Count
         Write-Log "Verbindungstest abgeschlossen: $ready von $($A.Servers.Count) bereit"
+    }
+
+    function Invoke-EmergencyCleanup {
+        # Notbremse: bricht Aufnahmen dieses Tools auf allen Servern ab und loescht dessen Dateien
+        param($A)
+        $S = $A.Settings
+        Write-Log "Aufraeumen auf $($A.Servers.Count) Server(n): wpr -cancel -instancename $($S.Instance)$(if ($A.DeleteEtl) { ', ETL-Dateien loeschen' })"
+        foreach ($srv in $A.Servers) { Set-ServerStatus $srv @{ Status = 'Verbinde...'; Meldung = '' } }
+        $sessions = Open-Sessions -Servers $A.Servers -Settings $S -Credential $A.Credential
+        try {
+            $pattern = $(if ($A.DeleteEtl) { '*.etl' } else { $null })
+            $res = Invoke-OnSessions -All -Sessions $sessions -Block ${function:Remote-Cleanup} -ArgList @($S.RemoteFolder, $S.Instance, $true, $pattern) -Settings $S
+            foreach ($r in $res) {
+                Set-ServerStatus $r.PSComputerName @{ Status = 'Aufgeraeumt'; Meldung = $r.Meldung }
+                Write-Log "$($r.PSComputerName): $($r.Meldung)"
+            }
+            Write-Log "Aufraeumen abgeschlossen: $(@($res).Count) von $($A.Servers.Count) Server(n) erreicht"
+        }
+        finally { Get-PSSession | Remove-PSSession -ErrorAction SilentlyContinue }
     }
 
     function Get-ReportLocal {
@@ -795,86 +953,165 @@ $CoreBlock = {
         $sessions = @(Open-Sessions -Servers $A.Servers -Settings $S -Credential $A.Credential)
         if (-not $sessions) { Write-Log 'Keine Verbindung zu einem Server moeglich. Abbruch.' 'ERROR'; return }
 
+        # Zustand pro Server fuer die Aufraeumgarantie: 'recording' (Aufnahme laeuft evtl.), 'stopped' (ETL liegt auf dem Worker), 'clean'
+        $state = @{}
+        $copied = @{}
+        $cancelled = $false
+        $doCopy = $true
+        $etlPattern = "{0}_$stamp.etl"
+
         try {
-            # 1) Start
+            # 1) Start (auf allen Servern gleichzeitig)
             $sync.ProgressText = 'Starte Aufnahmen...'
-            $startRes = Invoke-OnSessions -Sessions $sessions -Block ${function:Remote-Start} -Settings $S -ArgList @(
+            foreach ($sx in $sessions) { $state[$sx.ComputerName] = 'recording' }
+            $startRes = Invoke-OnSessions -All -Sessions $sessions -Block ${function:Remote-Start} -Settings $S -ArgList @(
                 $S.RemoteFolder, $S.Instance, [bool]$S.CancelExisting, [bool]$S.FallbackProfile, (Get-FallbackWprpXml), (Get-HelperText))
             $active = New-Object System.Collections.Generic.List[string]
+            $noTempTo = 0
             foreach ($r in $startRes) {
-                if ($r.Ok) { $active.Add($r.PSComputerName); Set-ServerStatus $r.PSComputerName @{ Status = 'Aufnahme laeuft'; Profil = $r.Profil; Meldung = $r.Meldung } }
-                else { Set-ServerStatus $r.PSComputerName @{ Status = 'Start fehlgeschlagen'; Profil = $r.Profil; Meldung = $r.Meldung }; Write-Log "$($r.PSComputerName): $($r.Meldung)" 'ERROR' }
+                $cn = $r.PSComputerName
+                if ($r.Ok) {
+                    $active.Add($cn)
+                    if (-not $r.TempTo) { $noTempTo++ }
+                    Set-ServerStatus $cn @{ Status = 'Aufnahme laeuft'; Profil = $r.Profil; Meldung = $r.Meldung }
+                }
+                else {
+                    $state[$cn] = 'clean'   # nicht gestartet: nichts abzubrechen (fremde Aufnahmen bleiben unberuehrt)
+                    Set-ServerStatus $cn @{ Status = 'Start fehlgeschlagen'; Profil = $r.Profil; Meldung = $r.Meldung }
+                    Write-Log "$cn : $($r.Meldung)" 'ERROR'
+                }
             }
             if ($active.Count -eq 0) { Write-Log 'Auf keinem Server konnte die Aufnahme gestartet werden.' 'ERROR'; return }
-            $recSessions = @($sessions | Where-Object { $active -contains $_.ComputerName })
             Write-Log "Aufnahme laeuft auf $($active.Count) Server(n)."
+            if ($noTempTo) { Write-Log "Auf $noTempTo Server(n) liess sich der Ablageort der temporaeren Trace-Dateien nicht setzen (-recordtempto). Dort ist keine Groessenueberwachung moeglich." 'WARN' }
 
-            # 2) Warten
+            # 2) Warten, dabei alle 30 s die Groesse der Trace-Dateien pruefen
             $start = Get-Date
             $end = $start.AddMinutes($minutes)
+            $limit = [double]$S.MaxEtlMB
+            $nextCheck = $start.AddSeconds(30)
             while ((Get-Date) -lt $end) {
                 if ($sync.Cancel -or $sync.StopNow) { break }
                 $left = $end - (Get-Date)
                 $sync.Progress = [math]::Min(100, [math]::Round(((Get-Date) - $start).TotalSeconds / ($minutes * 60) * 100, 0))
-                $sync.ProgressText = ('Aufnahme laeuft – noch {0:mm\:ss}' -f $left)
+                $sync.ProgressText = ('Aufnahme laeuft – noch {0:hh\:mm\:ss}' -f $left)
+                if ($limit -gt 0 -and $active.Count -and (Get-Date) -ge $nextCheck) {
+                    $nextCheck = (Get-Date).AddSeconds(30)
+                    $ss = @(Get-PSSession | Where-Object { $_.State -eq 'Opened' -and $active.Contains($_.ComputerName) })
+                    if ($ss.Count) {
+                        $sizes = @(Invoke-Command -Session $ss -ScriptBlock ${function:Remote-Size} -ArgumentList $S.RemoteFolder -ThrottleLimit $ss.Count -ErrorAction SilentlyContinue)
+                        $over = New-Object System.Collections.Generic.List[string]
+                        foreach ($z in $sizes) {
+                            Set-ServerStatus $z.PSComputerName @{ ETL_MB = $z.MB }
+                            if ([double]$z.MB -gt $limit) { $over.Add($z.PSComputerName) }
+                        }
+                        if ($over.Count) {
+                            $os = @($ss | Where-Object { $over.Contains($_.ComputerName) })
+                            $null = Invoke-Command -Session $os -ScriptBlock ${function:Remote-Cleanup} -ArgumentList $S.RemoteFolder, $S.Instance, $true, $null -ThrottleLimit $os.Count -ErrorAction SilentlyContinue
+                            foreach ($c in $over) {
+                                $state[$c] = 'clean'; [void]$active.Remove($c)
+                                Set-ServerStatus $c @{ Status = 'Abgebrochen (Groessenlimit)'; Meldung = "Trace groesser als $limit MB" }
+                                Write-Log "$c : Aufnahme abgebrochen, Trace groesser als $limit MB (Einstellung 'Max. ETL-Groesse')" 'WARN'
+                            }
+                        }
+                    }
+                }
                 Start-Sleep -Milliseconds 500
             }
             $actualMinutes = [math]::Round(((Get-Date) - $start).TotalMinutes, 1)
 
-            # 3) Abbruch?
-            $recSessions = Repair-Sessions -Sessions $recSessions -Settings $S -Credential $A.Credential
+            # 3) Abbruch? (Aufraeumen erfolgt im finally)
             if ($sync.Cancel) {
-                $sync.ProgressText = 'Breche Aufnahmen ab...'
-                $null = Invoke-OnSessions -Sessions $recSessions -Block ${function:Remote-Cancel} -ArgList @($S.Instance) -Settings $S
-                foreach ($c in $active) { Set-ServerStatus $c @{ Status = 'Abgebrochen' } }
+                $cancelled = $true
                 Write-Log 'Aufnahme abgebrochen, keine Auswertung.' 'WARN'
                 return
             }
+            if ($active.Count -eq 0) { Write-Log 'Keine laufende Aufnahme mehr vorhanden.' 'ERROR'; return }
             if ($sync.StopNow) { Write-Log "Aufnahme vorzeitig beendet nach $actualMinutes Minuten." }
 
-            # 4) Stoppen
+            # 4) Stoppen (auf allen Servern gleichzeitig)
             $sync.Progress = 0
             $sync.ProgressText = 'Speichere Aufnahmen (wpr -stop)...'
             foreach ($c in $active) { Set-ServerStatus $c @{ Status = 'Speichere...' } }
-            $stopRes = Invoke-OnSessions -Sessions $recSessions -Block ${function:Remote-Stop} -ArgList @($S.RemoteFolder, $S.Instance, $stamp) -Settings $S
+            $recSessions = @(Get-LiveSessions -Names $active.ToArray() -Credential $A.Credential)
+            $stopRes = @(Invoke-OnSessions -All -Sessions $recSessions -Block ${function:Remote-Stop} -ArgList @($S.RemoteFolder, $S.Instance, $stamp) -Settings $S)
 
-            # 5) Einsammeln und auswerten
             $items = New-Object System.Collections.Generic.List[object]
             $used = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-            $prm = Get-ReportParams $S
-            $i = 0; $n = @($stopRes).Count
-            $localAvailable = [bool](Get-Command Get-MpPerformanceReport -ErrorAction SilentlyContinue)
+            $okStops = New-Object System.Collections.Generic.List[object]
             foreach ($r in $stopRes) {
-                $i++
                 $cn = $r.PSComputerName
                 $label = Get-UniqueLabel -Label (Get-ShortName $cn) -Used $used
-                $sync.Progress = [math]::Round(($i - 1) / [math]::Max($n, 1) * 100, 0)
-                $sync.ProgressText = "Werte aus: $label ($i/$n)"
-                if ($sync.Cancel) { Write-Log 'Abbruch waehrend der Auswertung.' 'WARN'; break }
-                if (-not $r.Ok) {
-                    Set-ServerStatus $cn @{ Status = 'Stop fehlgeschlagen'; Meldung = $r.Meldung }
-                    $items.Add([pscustomobject]@{ Worker = $label; File = $r.Name; SizeMB = $null; Report = $null; Error = $r.Meldung })
-                    continue
+                $r | Add-Member -NotePropertyName Label -NotePropertyValue $label -Force
+                if ($r.Ok) {
+                    $state[$cn] = 'stopped'
+                    Set-ServerStatus $cn @{ Status = 'Gespeichert'; ETL_MB = $r.SizeMB }
+                    $okStops.Add($r)
                 }
-                Set-ServerStatus $cn @{ ETL_MB = $r.SizeMB }
-                $sess = $recSessions | Where-Object { $_.ComputerName -eq $cn } | Select-Object -First 1
+                else {
+                    $state[$cn] = 'clean'   # Remote-Stop hat bei Fehler bereits abgebrochen und die Teil-Datei entfernt
+                    Set-ServerStatus $cn @{ Status = 'Stop fehlgeschlagen'; Meldung = $r.Meldung }
+                    Write-Log "$cn : $($r.Meldung)" 'ERROR'
+                    $items.Add([pscustomobject]@{ Worker = $label; File = $r.Name; SizeMB = $null; Report = $null; Error = $r.Meldung })
+                }
+            }
+
+            # 5) Auswerten und einsammeln
+            $prm = Get-ReportParams $S
+            $localAvailable = [bool](Get-Command Get-MpPerformanceReport -ErrorAction SilentlyContinue)
+            $remoteMode = ($S.AnalyzeLocation -eq 'Remote' -or -not $localAvailable)
+            if ($remoteMode -and $S.AnalyzeLocation -ne 'Remote') { Write-Log 'Get-MpPerformanceReport lokal nicht verfuegbar – Auswertung auf den Workern.' 'WARN' }
+            $doCopy = (-not $remoteMode) -or [bool]$S.CopyEtl
+            if (-not $remoteMode -and $okStops.Count -gt 10) {
+                Write-Log "Lokale Auswertung von $($okStops.Count) Servern laeuft nacheinander und kann lange dauern. Schneller: Einstellung 'Auswertung auf dem Worker'." 'WARN'
+            }
+            $reports = @{}; $errs = @{}
+            if ($remoteMode -and $okStops.Count) {
+                # Auswertung auf allen Workern gleichzeitig
+                $sync.ProgressText = "Auswertung auf $($okStops.Count) Worker(n) laeuft..."
+                foreach ($r in $okStops) { Set-ServerStatus $r.PSComputerName @{ Status = 'Auswertung (remote)...' } }
+                $ss = @(Get-LiveSessions -Names @($okStops | ForEach-Object PSComputerName) -Credential $A.Credential)
+                if ($ss.Count) {
+                    $job = Invoke-Command -Session $ss -ScriptBlock ${function:Remote-Analyze} -ArgumentList $S.RemoteFolder, $stamp, $prm -AsJob -ThrottleLimit $ss.Count
+                    while ($job.State -in 'NotStarted', 'Running') {
+                        if ($sync.Cancel) { Stop-Job $job; break }
+                        Start-Sleep -Milliseconds 500
+                    }
+                    foreach ($o in @(Receive-Job $job -ErrorAction SilentlyContinue)) {
+                        if ($null -eq $o -or -not $o.PSObject.Properties['Json']) { continue }
+                        if ($o.Error) { $errs[$o.PSComputerName] = $o.Error; continue }
+                        try { $reports[$o.PSComputerName] = $o.Json | ConvertFrom-Json }
+                        catch { $errs[$o.PSComputerName] = "Antwort des Workers nicht lesbar: $($_.Exception.Message)" }
+                    }
+                    Remove-Job $job -Force -ErrorAction SilentlyContinue
+                }
+            }
+            $i = 0; $n = $okStops.Count
+            foreach ($r in $okStops) {
+                $i++
+                $cn = $r.PSComputerName; $label = $r.Label
+                if ($sync.Cancel) { $cancelled = $true; Write-Log 'Abbruch waehrend der Auswertung.' 'WARN'; break }
+                $sync.Progress = [math]::Round(($i - 1) / [math]::Max($n, 1) * 100, 0)
+                $sync.ProgressText = "Verarbeite: $label ($i/$n)"
                 $localFile = Join-Path $runFolder $r.Name
                 $report = $null; $err = $null
                 try {
-                    Set-ServerStatus $cn @{ Status = 'Kopiere...' }
-                    Copy-Item -FromSession $sess -Path $r.Path -Destination $localFile -Force -ErrorAction Stop
-                    if ($S.AnalyzeLocation -eq 'Remote' -or -not $localAvailable) {
-                        if ($S.AnalyzeLocation -ne 'Remote') { Write-Log "Get-MpPerformanceReport lokal nicht verfuegbar – Auswertung auf $label." 'WARN' }
-                        Set-ServerStatus $cn @{ Status = 'Auswertung (remote)...' }
-                        $json = Invoke-Command -Session $sess -ScriptBlock ${function:Remote-Analyze} -ArgumentList $r.Path, $prm -ErrorAction Stop
-                        $report = ($json -join '') | ConvertFrom-Json
+                    if ($doCopy) {
+                        Set-ServerStatus $cn @{ Status = 'Kopiere...' }
+                        $sess = @(Get-LiveSessions -Names @($cn) -Credential $A.Credential) | Select-Object -First 1
+                        if (-not $sess) { throw 'Keine Verbindung zum Kopieren der ETL-Datei' }
+                        Copy-Item -FromSession $sess -Path $r.Path -Destination $localFile -Force -ErrorAction Stop
+                        $copied[$cn] = $true
+                    }
+                    if ($remoteMode) {
+                        $report = $reports[$cn]
+                        if (-not $report) { throw $(if ($errs[$cn]) { $errs[$cn] } else { 'Keine Auswertung vom Worker erhalten' }) }
                     }
                     else {
                         Set-ServerStatus $cn @{ Status = 'Auswertung...' }
                         $report = Get-ReportLocal -Path $localFile -Settings $S
                     }
-                    if ($S.DeleteRemote) { Invoke-Command -Session $sess -ScriptBlock ${function:Remote-Delete} -ArgumentList $r.Path -ErrorAction SilentlyContinue }
-                    Set-ServerStatus $cn @{ Status = 'Fertig'; Meldung = "ETL: $localFile" }
+                    Set-ServerStatus $cn @{ Status = 'Fertig'; Meldung = $(if ($doCopy) { "ETL: $localFile" } else { 'ETL nicht kopiert' }) }
                     Write-Log "$label ausgewertet ($($r.SizeMB) MB)"
                 }
                 catch {
@@ -885,10 +1122,45 @@ $CoreBlock = {
                 $items.Add([pscustomobject]@{ Worker = $label; File = $r.Name; SizeMB = $r.SizeMB; Report = $report; Error = $err; RecordMinutes = $actualMinutes })
             }
             $sync.Progress = 100
-            if ($items.Count) { Complete-Analysis -Items $items.ToArray() -Settings $S -OutputFolder (Join-Path $runFolder 'Auswertung') }
+            if ($items.Count -and -not $cancelled) { Complete-Analysis -Items $items.ToArray() -Settings $S -OutputFolder (Join-Path $runFolder 'Auswertung') }
         }
         finally {
-            if ($sessions) { Remove-PSSession $sessions -ErrorAction SilentlyContinue }
+            # Aufraeumgarantie: keine laufende Aufnahme und keine Dateien des Tools auf den Workern zuruecklassen
+            $sync.ProgressText = 'Raeume auf den Workern auf...'
+            try {
+                $rec = @($state.Keys | Where-Object { $state[$_] -eq 'recording' })
+                $del = New-Object System.Collections.Generic.List[string]
+                foreach ($cn in @($state.Keys | Where-Object { $state[$_] -eq 'stopped' })) {
+                    if ($cancelled -or ($S.DeleteRemote -and (-not $doCopy -or $copied[$cn]))) { $del.Add($cn) }
+                    elseif ($S.DeleteRemote) { Write-Log "$cn : ETL konnte nicht kopiert werden und bleibt auf dem Worker in $($S.RemoteFolder)" 'WARN' }
+                }
+                $names = @($rec) + @($del)
+                if ($names.Count) {
+                    $live = @(Get-LiveSessions -Names $names -Credential $A.Credential)
+                    $reached = @{}
+                    foreach ($x in $live) { $reached[$x.ComputerName] = $true }
+                    $rs = @($live | Where-Object { $rec -contains $_.ComputerName })
+                    if ($rs.Count) {
+                        $null = Invoke-Command -Session $rs -ScriptBlock ${function:Remote-Cleanup} -ArgumentList $S.RemoteFolder, $S.Instance, $true, $etlPattern -ThrottleLimit $rs.Count -ErrorAction SilentlyContinue
+                        foreach ($x in $rs) { Set-ServerStatus $x.ComputerName @{ Status = 'Abgebrochen' } }
+                        Write-Log "Aufnahme auf $($rs.Count) Server(n) abgebrochen und aufgeraeumt."
+                    }
+                    $ds = @($live | Where-Object { $del.Contains($_.ComputerName) })
+                    if ($ds.Count) {
+                        $null = Invoke-Command -Session $ds -ScriptBlock ${function:Remote-Cleanup} -ArgumentList $S.RemoteFolder, $S.Instance, $false, $etlPattern -ThrottleLimit $ds.Count -ErrorAction SilentlyContinue
+                    }
+                    foreach ($cn in $names) {
+                        if ($reached.ContainsKey($cn)) { continue }
+                        if ($rec -contains $cn) {
+                            Set-ServerStatus $cn @{ Status = 'AUFNAHME LAEUFT EVTL. WEITER'; Meldung = "Nicht erreichbar. Auf dem Worker: wpr -cancel -instancename $($S.Instance)" }
+                            Write-Log "ACHTUNG: $cn nicht erreichbar, die Aufnahme laeuft dort evtl. weiter. Auf dem Worker ausfuehren: wpr -cancel -instancename $($S.Instance) – oder spaeter 'Aufnahmen abbrechen & aufraeumen' verwenden." 'ERROR'
+                        }
+                        else { Write-Log "$cn : nicht erreichbar, ETL-Datei bleibt in $($S.RemoteFolder)" 'WARN' }
+                    }
+                }
+            }
+            catch { Write-Log "Aufraeumen fehlgeschlagen: $($_.Exception.Message). Bitte 'Aufnahmen abbrechen & aufraeumen' ausfuehren." 'ERROR' }
+            Get-PSSession | Remove-PSSession -ErrorAction SilentlyContinue
             $sync.ProgressText = ''
         }
     }
@@ -1140,8 +1412,10 @@ $CoreBlock = {
             $grp = $order[$k]
             $o = [ordered]@{ Bereich = $grp[0].Bereich; Feature = $grp[0].Feature }
             $vals = New-Object 'System.Collections.Generic.HashSet[string]'
+            $byWorker = @{}
+            foreach ($x in $grp) { if (-not $byWorker.ContainsKey($x.Worker)) { $byWorker[$x.Worker] = $x } }
             foreach ($w in $Workers) {
-                $row = $grp | Where-Object Worker -eq $w | Select-Object -First 1
+                $row = $byWorker[$w]
                 $v = if ($row) { $row.Wert } else { '—' }
                 [void]$vals.Add($v)
                 $o[(Get-SafeName $w)] = $v
@@ -1154,8 +1428,13 @@ $CoreBlock = {
         }
 
         # Uebersicht pro Worker
+        $rowsBy = @{}
+        foreach ($x in $Rows) {
+            if (-not $rowsBy.ContainsKey($x.Worker)) { $rowsBy[$x.Worker] = New-Object System.Collections.Generic.List[object] }
+            $rowsBy[$x.Worker].Add($x)
+        }
         $overview = foreach ($w in $Workers) {
-            $wr = @($Rows | Where-Object Worker -eq $w)
+            $wr = @(); if ($rowsBy.ContainsKey($w)) { $wr = $rowsBy[$w].ToArray() }
             $get = { param($f) ($wr | Where-Object Feature -eq $f | Select-Object -First 1).Wert }
             $warn = @($wr | Where-Object Bewertung -eq 'Warnung').Count
             $err  = @($wr | Where-Object Bewertung -eq 'Fehler').Count
@@ -1220,7 +1499,7 @@ $CoreBlock = {
             }
         }
         finally {
-            Remove-PSSession $sessions -ErrorAction SilentlyContinue
+            Get-PSSession | Remove-PSSession -ErrorAction SilentlyContinue
             $sync.ProgressText = ''
         }
     }
@@ -1441,19 +1720,30 @@ $CoreBlock = {
         }
 
         $props = 'Name', 'IDProcess', 'PercentProcessorTime', 'Timestamp_Sys100NS', 'WorkingSetPrivate', 'IODataBytesPersec'
-        $prev = $null; $prevTs = $null
+        $prev = $null; $prevTs = $null; $failures = 0
         $end = (Get-Date).AddMinutes($Minutes)
         $lastSnap = Get-Date
         $snapNo = 0
         while ($true) {
             $t0 = Get-Date
-            $raw = @(Get-CimInstance -ClassName Win32_PerfRawData_PerfProc_Process -Property $props -ErrorAction Stop)
+            # Einzelne WMI-Fehler ueberspringen (der naechste Messpunkt deckt das laengere Intervall ab); erst nach 5 Fehlern in Folge abbrechen
+            $raw = $null
+            try { $raw = @(Get-CimInstance -ClassName Win32_PerfRawData_PerfProc_Process -Property $props -ErrorAction Stop); $failures = 0 }
+            catch {
+                $failures++
+                if ($failures -ge 5) { throw }
+                if ((Get-Date) -ge $end) { break }
+                Start-Sleep -Seconds $IntervalSec
+                continue
+            }
             $cur = @{}
             $totalTs = $null
             foreach ($r in $raw) {
                 if ($r.Name -eq '_Total') { $totalTs = [double]$r.Timestamp_Sys100NS; continue }
-                if ($r.Name -eq 'Idle') { continue }
-                $cur["$($r.Name)|$($r.IDProcess)"] = $r
+                $procId = [int]$r.IDProcess
+                if ($procId -eq 0) { continue }   # Idle
+                # Schluessel ist nur die Prozess-ID: die Instanznamen (chrome#3) werden von Windows laufend umnummeriert
+                $cur[$procId] = $r
             }
             if ($prev -and $totalTs -and $prevTs -and ($totalTs - $prevTs) -gt 0) {
                 $el = $totalTs - $prevTs
@@ -1471,6 +1761,8 @@ $CoreBlock = {
                     }
                     if ([int]$r.IDProcess -eq $myPid) { $tot.Own += $dc; continue }   # Messprozess selbst nicht mitzaehlen
                     $name = $r.Name -replace '#\d+$', ''
+                    $pidSuffix = "_$($r.IDProcess)"   # Format "name_PID" (ProcessNameFormat = 2)
+                    if ($name.EndsWith($pidSuffix)) { $name = $name.Substring(0, $name.Length - $pidSuffix.Length) }
                     $ws = [double]$r.WorkingSetPrivate
                     $cat = Get-Cat $name
                     $ci = [array]::IndexOf($allCats, $cat)
@@ -1529,6 +1821,16 @@ $CoreBlock = {
         $r1 = { param($v) [math]::Round([double]$v, 1) }
         $r2 = { param($v) [math]::Round([double]$v, 2) }
 
+        # Messpunkte einmal pro Server gruppieren (statt pro Server die ganze Liste zu durchsuchen)
+        $ticksBy = @{}
+        foreach ($tk in $Ticks) {
+            $k = "$($tk.PSComputerName)"
+            if (-not $ticksBy.ContainsKey($k)) { $ticksBy[$k] = New-Object System.Collections.Generic.List[object] }
+            $ticksBy[$k].Add($tk)
+        }
+        $tickCols = @($allCats | ForEach-Object { "CPU_$(Get-SafeName $_)_Prozent" })
+        $catShare = @{}
+
         $computers = @(@($Data.Keys) + @($Errors.Keys) | Sort-Object -Unique)
         foreach ($cn in $computers) {
             $label = Get-UniqueLabel -Label (Get-ShortName $cn) -Used $used
@@ -1551,6 +1853,7 @@ $CoreBlock = {
             $totCpu = [double]$t.TotalCpu; $totIo = [double]$t.TotalIo; $totWs = [double]$t.TotalWsAvg
 
             foreach ($c in $d.Cats) {
+                $catShare["$label|$($c.Kategorie)"] = & $r1 $(if ($totCpu) { $c.Cpu / $totCpu * 100 } else { 0 })
                 $catRows.Add([pscustomobject][ordered]@{
                     Worker           = $label
                     Kategorie        = $c.Kategorie
@@ -1584,11 +1887,12 @@ $CoreBlock = {
                 })
             }
 
-            $myTicks = @($Ticks | Where-Object { $_.PSComputerName -eq $cn } | Sort-Object Time)
+            $myTicks = @()
+            if ($ticksBy.ContainsKey("$cn")) { $myTicks = @($ticksBy["$cn"] | Sort-Object Time) }
             foreach ($tk in $myTicks) {
-                $o = [ordered]@{ Worker = $label; Zeit = ('{0:HH:mm:ss}' -f $tk.Time); CPU_Gesamt_Prozent = & $r1 $tk.CpuTotalPct }
-                for ($i = 0; $i -lt $allCats.Count; $i++) { $o["CPU_$(Get-SafeName $allCats[$i])_Prozent"] = & $r1 $tk."C$i" }
-                $o['Defender_Anteil_Prozent'] = & $r1 $(if ([double]$tk.CpuTotalPct -gt 0) { [double]$tk.C0 / [double]$tk.CpuTotalPct * 100 } else { 0 })
+                $o = [ordered]@{ Worker = $label; Zeit = ('{0:HH:mm:ss}' -f $tk.Time); CPU_Gesamt_Prozent = [math]::Round([double]$tk.CpuTotalPct, 1) }
+                for ($i = 0; $i -lt $allCats.Count; $i++) { $o[$tickCols[$i]] = [math]::Round([double]$tk."C$i", 1) }
+                $o['Defender_Anteil_Prozent'] = $(if ([double]$tk.CpuTotalPct -gt 0) { [math]::Round([double]$tk.C0 / [double]$tk.CpuTotalPct * 100, 1) } else { 0 })
                 $tickRows.Add([pscustomobject]$o)
             }
             $defTicks = @($myTicks | ForEach-Object { [double]$_.C0 } | Sort-Object)
@@ -1632,7 +1936,7 @@ $CoreBlock = {
             $o = [ordered]@{ Kategorie = $c }
             $vals = @()
             foreach ($w in $workers) {
-                $v = ($catRows | Where-Object { $_.Worker -eq $w -and $_.Kategorie -eq $c } | Select-Object -First 1).CPU_Anteil_Prozent
+                $v = $catShare["$w|$c"]
                 $o["$(Get-SafeName $w)_Prozent"] = $v
                 if ($null -ne $v) { $vals += [double]$v }
             }
@@ -1685,7 +1989,9 @@ $CoreBlock = {
         $h.Add('Hinweise zur Messung:')
         $h.Add('• "Anteil" = Anteil an der tatsaechlich genutzten CPU (ohne Leerlauf). "CPU %" = Anteil an der Gesamtkapazitaet aller Kerne.')
         $h.Add('• Ein Teil der Scanarbeit des Defender-Filtertreibers wird im Kontext des aufrufenden Prozesses bzw. des Systems verbucht. Die Werte fuer Defender sind daher eine Untergrenze.')
-        $h.Add('• Prozesse, die zwischen zwei Messpunkten starten und enden, fehlen. Die Messung selbst (wsmprovhost) ist herausgerechnet, siehe "Messaufwand".')
+        $h.Add('• Prozesse, die zwischen zwei Messpunkten starten und enden, fehlen; neue Prozesse zaehlen ab ihrem zweiten Messpunkt.')
+        $h.Add('• Der Messprozess selbst (wsmprovhost) ist herausgerechnet, siehe "Messaufwand". Die WMI-Abfrage der Messung laeuft aber in WmiPrvSE und ist dort (Kategorie Windows) enthalten.')
+        $h.Add('• "Kerne" = logische Prozessoren (mit Hyper-Threading doppelt so viele wie physische Kerne).')
         return ($h -join [Environment]::NewLine)
     }
 
@@ -1731,7 +2037,8 @@ $CoreBlock = {
         try {
             foreach ($sx in $sessions) { Set-ServerStatus $sx.ComputerName @{ Status = 'Messung laeuft' } }
             $snapSec = [int][math]::Max(15, [math]::Min(60, $minutes * 60 / 6))
-            $job = Invoke-Command -Session $sessions -ScriptBlock ${function:Remote-ResourceSample} -AsJob -ThrottleLimit ([int]$S.ThrottleLimit) `
+            # Alle Server gleichzeitig messen: sonst messen die Gruppen nacheinander und zu verschiedenen Zeiten
+            $job = Invoke-Command -Session $sessions -ScriptBlock ${function:Remote-ResourceSample} -AsJob -ThrottleLimit ([math]::Max([int]$S.ThrottleLimit, $sessions.Count)) `
                 -ArgumentList $minutes, ([int]$S.ResIntervalSec), $cats.Names, $cats.Regex, ([int]$S.ResTopN), $snapSec
             $start = Get-Date
             while ($job.State -in 'NotStarted', 'Running') {
@@ -1739,7 +2046,7 @@ $CoreBlock = {
                 $elapsed = ((Get-Date) - $start).TotalSeconds
                 $sync.Progress = [math]::Min(100, [math]::Round($elapsed / ($minutes * 60) * 100, 0))
                 $left = [TimeSpan]::FromSeconds([math]::Max(0, $minutes * 60 - $elapsed))
-                $sync.ProgressText = ('Messung laeuft – noch {0:mm\:ss}' -f $left)
+                $sync.ProgressText = ('Messung laeuft – noch {0:hh\:mm\:ss}' -f $left)
                 if ($sync.Cancel) {
                     Stop-Job $job
                     foreach ($sx in $sessions) { Set-ServerStatus $sx.ComputerName @{ Status = 'Abgebrochen' } }
@@ -1773,9 +2080,24 @@ $CoreBlock = {
             Write-Log ("Ressourcenmessung ausgewertet: {0} Worker" -f @($res.Workers).Count)
         }
         finally {
-            Remove-PSSession $sessions -ErrorAction SilentlyContinue
+            Get-PSSession | Remove-PSSession -ErrorAction SilentlyContinue
             $sync.ProgressText = ''
         }
+    }
+
+    function Invoke-ExportTask {
+        # Export im Hintergrund, damit die Oberflaeche bei grossen Datenmengen bedienbar bleibt
+        param($A)
+        $sync.ProgressText = 'Exportiere...'
+        $files = @()
+        if ($A.Results) { $files = @(Export-Results -Results $A.Results -Folder $A.Folder -Settings $A.Settings) }
+        else { $files = @(Export-Table -Sets $A.Sets -Folder $A.Folder -Settings $A.Settings -XlsxName $A.XlsxName) }
+        $count = $files.Count
+        if ($A.HintsFile) {
+            Set-Content -Path (Join-Path $A.Folder $A.HintsFile) -Value $A.Hints -Encoding (Get-Utf8Bom)
+            $count++
+        }
+        Write-Log "Export abgeschlossen: $count Datei(en) nach $($A.Folder)"
     }
 
     function Export-Table {
@@ -1789,11 +2111,11 @@ $CoreBlock = {
             $hasRaw = $data[0].PSObject.Properties['Raw']
             $flat = if ($hasRaw) { $data | Select-Object * -ExcludeProperty Raw } else { $data }
             $file = Join-Path $Folder "$name.csv"
-            $flat | Export-Csv -Path $file -NoTypeInformation -Encoding UTF8 -Delimiter ([char]$Settings.CsvDelimiter)
+            $flat | Export-Csv -Path $file -NoTypeInformation -Encoding (Get-Utf8Bom) -Delimiter ([char]$Settings.CsvDelimiter)
             $written.Add($file)
             if ($hasRaw) {
                 $rawFile = Join-Path $Folder "$name`_Details.txt"
-                ($data | ForEach-Object { "##### $($_.Richtlinie) / $($_.Regel)`n$($_.Raw)`n" }) -join "`n" | Set-Content -Path $rawFile -Encoding UTF8
+                ($data | ForEach-Object { "##### $($_.Richtlinie) / $($_.Regel)`n$($_.Raw)`n" }) -join "`n" | Set-Content -Path $rawFile -Encoding (Get-Utf8Bom)
                 $written.Add($rawFile)
             }
         }
@@ -1817,6 +2139,8 @@ $CoreBlock = {
     }
 }
 . $CoreBlock
+
+if ($NoGui) { return }   # Tests: nur Typen und Kernfunktionen laden
 #endregion
 
 #region XAML
@@ -1919,9 +2243,11 @@ $XamlText = @'
                 <Border Width="1" Height="24" Margin="8,0,16,0" Background="#D0D5DD"/>
                 <Button x:Name="btnAnalyzeFolder" Content="ETL-Ordner auswerten..."/>
                 <Button x:Name="btnAnalyzeFiles" Content="ETL-Dateien auswerten..."/>
+                <Border Width="1" Height="24" Margin="8,0,16,0" Background="#D0D5DD"/>
+                <Button x:Name="btnCleanup" Content="Aufnahmen abbrechen &amp; aufraeumen" ToolTip="Notbremse: bricht Aufnahmen dieses Tools auf allen Servern der Liste ab und entfernt dessen Dateien"/>
               </WrapPanel>
               <TextBlock Margin="0,8,0,0" Foreground="#555" TextWrapping="Wrap"
-                         Text="Tipp: Aufnahme waehrend der Logon-Spitze (z.B. 07:30–08:30). Die ETL-Dateien werden automatisch eingesammelt, ausgewertet und unter 'Ergebnisse' angezeigt."/>
+                         Text="Tipp: Aufnahme waehrend der Logon-Spitze (z.B. 07:30–08:30). Die ETL-Dateien werden automatisch eingesammelt, ausgewertet und unter 'Ergebnisse' angezeigt. Vor dem ersten grossen Lauf mit 2–3 Servern und wenigen Minuten testen (ETL-Groesse, Profil). ETL-Dateien enthalten Benutzernamen und Dateipfade."/>
             </StackPanel>
           </GroupBox>
         </Grid>
@@ -2183,6 +2509,7 @@ $XamlText = @'
                 <Grid.RowDefinitions>
                   <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                   <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <TextBlock Text="Ablageordner auf dem Worker:" VerticalAlignment="Center"/>
                 <TextBox x:Name="txtRemoteFolder" Grid.Column="1" Margin="0,3"/>
@@ -2190,7 +2517,12 @@ $XamlText = @'
                 <TextBox x:Name="txtInstance" Grid.Row="1" Grid.Column="1" Margin="0,3" Width="250" HorizontalAlignment="Left"/>
                 <CheckBox x:Name="chkCancelExisting" Grid.Row="2" Grid.ColumnSpan="2" Content="Laufende WPR-Aufnahme vor dem Start abbrechen"/>
                 <CheckBox x:Name="chkFallbackProfile" Grid.Row="3" Grid.ColumnSpan="2" Content="Eigenes WPR-Profil verwenden, falls das Defender-Profil nicht gefunden wird (experimentell)"/>
-                <CheckBox x:Name="chkDeleteRemote" Grid.Row="4" Grid.ColumnSpan="2" Content="ETL-Datei nach dem Einsammeln auf dem Worker loeschen"/>
+                <CheckBox x:Name="chkDeleteRemote" Grid.Row="4" Grid.ColumnSpan="2" Content="ETL-Datei nach dem Einsammeln bzw. Auswerten auf dem Worker loeschen"/>
+                <CheckBox x:Name="chkCopyEtl" Grid.Row="5" Grid.ColumnSpan="2" Content="ETL-Dateien auf diesen PC kopieren (bei lokaler Auswertung immer; bei vielen Servern ausschalten und auf dem Worker auswerten)"/>
+                <TextBlock Text="Max. ETL-Groesse pro Worker (MB, 0 = aus):" Grid.Row="6" VerticalAlignment="Center"/>
+                <TextBox x:Name="txtMaxEtlMB" Grid.Row="6" Grid.Column="1" Width="80" HorizontalAlignment="Left" Margin="0,3"/>
+                <TextBlock Grid.Row="7" Grid.ColumnSpan="2" Margin="0,4,0,0" Foreground="#555" TextWrapping="Wrap"
+                           Text="Bei Citrix PVS/MCS mit Schreibcache im RAM den Ablageordner auf die persistente Cache-Disk legen (z.B. D:\PerfLogs\DefenderPerf). Wird die Trace-Datei groesser als das Limit, bricht das Tool die Aufnahme auf diesem Worker ab."/>
               </Grid>
             </GroupBox>
 
@@ -2338,12 +2670,14 @@ function Get-DefaultSettings {
         CancelExisting  = $false
         FallbackProfile = $true
         DeleteRemote    = $true
+        CopyEtl         = $true
+        MaxEtlMB        = 4096
         UseCredential   = $false
         ThrottleLimit   = 32
         AnalyzeLocation = 'Lokal'
         Top             = 25
         TopPathsDepth   = 4
-        TopScans        = 5000
+        TopScans        = 1000
         CompareTop      = 25
         DurationUnit    = 'Ticks'
         WorkerRegex     = '^(?<Worker>[^_]+)'
@@ -2400,6 +2734,8 @@ function Set-UiFromSettings {
     $ui.chkCancelExisting.IsChecked  = [bool]$s.CancelExisting
     $ui.chkFallbackProfile.IsChecked = [bool]$s.FallbackProfile
     $ui.chkDeleteRemote.IsChecked    = [bool]$s.DeleteRemote
+    $ui.chkCopyEtl.IsChecked         = [bool]$s.CopyEtl
+    $ui.txtMaxEtlMB.Text             = "$($s.MaxEtlMB)"
     $ui.chkUseCredential.IsChecked   = [bool]$s.UseCredential
     $ui.txtThrottle.Text           = "$($s.ThrottleLimit)"
     Select-ComboByTag $ui.cmbAnalyzeLocation $s.AnalyzeLocation
@@ -2445,6 +2781,8 @@ function Get-SettingsFromUi {
     $s.CancelExisting  = [bool]$ui.chkCancelExisting.IsChecked
     $s.FallbackProfile = [bool]$ui.chkFallbackProfile.IsChecked
     $s.DeleteRemote    = [bool]$ui.chkDeleteRemote.IsChecked
+    $s.CopyEtl         = [bool]$ui.chkCopyEtl.IsChecked
+    $s.MaxEtlMB        = Get-Int $ui.txtMaxEtlMB.Text 'Max. ETL-Groesse (MB)' 0 1048576
     $s.UseCredential   = [bool]$ui.chkUseCredential.IsChecked
     $s.ThrottleLimit   = Get-Int $ui.txtThrottle.Text 'Max. parallele Verbindungen' 1 256
     $s.AnalyzeLocation = "$($ui.cmbAnalyzeLocation.SelectedItem.Tag)"
@@ -2526,15 +2864,115 @@ function Set-Grid {
 function Get-Credentials {
     param($Settings)
     if (-not $Settings.UseCredential) { return $null }
-    $c = Get-Credential -Message 'Anmeldedaten fuer die Citrix-Worker'
+    $c = $null
+    if ($PSVersionTable.PSVersion.Major -ge 6) { $c = Show-CredentialDialog }   # PowerShell 7 fragt sonst im Konsolenfenster hinter der Oberflaeche
+    else { $c = Get-Credential -Message 'Anmeldedaten fuer die Citrix-Worker' }
     if (-not $c) { Write-Log 'Keine Anmeldedaten eingegeben – abgebrochen.' 'WARN' }
     return $c
+}
+
+function Show-CredentialDialog {
+    $dlg = New-Object System.Windows.Window
+    $dlg.Title = 'Anmeldedaten fuer die Citrix-Worker'
+    $dlg.SizeToContent = 'WidthAndHeight'; $dlg.ResizeMode = 'NoResize'
+    $dlg.WindowStartupLocation = 'CenterOwner'; $dlg.Owner = $window
+    $panel = New-Object System.Windows.Controls.StackPanel
+    $panel.Margin = '16'; $panel.Width = 320
+    $l1 = New-Object System.Windows.Controls.TextBlock; $l1.Text = 'Benutzer (DOMAIN\Name oder UPN):'
+    $user = New-Object System.Windows.Controls.TextBox; $user.Margin = '0,4,0,10'
+    $l2 = New-Object System.Windows.Controls.TextBlock; $l2.Text = 'Passwort:'
+    $pass = New-Object System.Windows.Controls.PasswordBox; $pass.Margin = '0,4,0,14'
+    $buttons = New-Object System.Windows.Controls.StackPanel
+    $buttons.Orientation = 'Horizontal'; $buttons.HorizontalAlignment = 'Right'
+    $ok = New-Object System.Windows.Controls.Button; $ok.Content = 'OK'; $ok.IsDefault = $true; $ok.MinWidth = 80
+    $cancel = New-Object System.Windows.Controls.Button; $cancel.Content = 'Abbrechen'; $cancel.IsCancel = $true; $cancel.MinWidth = 80; $cancel.Margin = '8,0,0,0'
+    $ok.Add_Click({ $dlg.DialogResult = $true }.GetNewClosure())
+    [void]$buttons.Children.Add($ok); [void]$buttons.Children.Add($cancel)
+    foreach ($x in $l1, $user, $l2, $pass, $buttons) { [void]$panel.Children.Add($x) }
+    $dlg.Content = $panel
+    [void]$user.Focus()
+    if ($dlg.ShowDialog() -and $user.Text.Trim() -and $pass.SecurePassword.Length -gt 0) {
+        return (New-Object System.Management.Automation.PSCredential($user.Text.Trim(), $pass.SecurePassword))
+    }
+    return $null
+}
+
+function New-RowFilter {
+    # Kompilierter Filter (DefPerfGui.RowFilter): Textsuche ohne Platzhalter, optional erlaubte/ausgeschlossene Werte
+    param([string]$Text, [hashtable]$Include, [hashtable]$Exclude, [string[]]$SkipProps)
+    $f = New-Object DefPerfGui.RowFilter
+    $f.Text = $Text
+    if ($Include) { foreach ($k in $Include.Keys) { $f.Include[$k] = [string[]]@($Include[$k]) } }
+    if ($Exclude) { foreach ($k in $Exclude.Keys) { $f.Exclude[$k] = [string[]]@($Exclude[$k]) } }
+    foreach ($p in @($SkipProps)) { if ($p) { $f.SkipProps[$p] = $true } }
+    return $f.ToPredicate()
+}
+
+function Set-GridFilter {
+    # Setzt den Filter und liefert die Anzahl sichtbarer Zeilen
+    param($Grid, $Predicate)
+    if (-not $Grid.ItemsSource) { return 0 }
+    $view = [System.Windows.Data.CollectionViewSource]::GetDefaultView($Grid.ItemsSource)
+    $view.Filter = $Predicate
+    if ($view -is [System.Windows.Data.CollectionView]) { return $view.Count }
+    $c = 0; foreach ($x in $view) { $c++ }
+    return $c
+}
+
+# Textfilter erst 400 ms nach der letzten Eingabe anwenden (nicht bei jedem Tastendruck)
+$script:pendingFilters = New-Object 'System.Collections.Generic.HashSet[string]'
+$script:filterTimer = $null
+function Request-Filter {
+    param([string]$Name)
+    [void]$script:pendingFilters.Add($Name)
+    if (-not $script:filterTimer) {
+        $script:filterTimer = New-Object System.Windows.Threading.DispatcherTimer
+        $script:filterTimer.Interval = [TimeSpan]::FromMilliseconds(400)
+        $script:filterTimer.Add_Tick({
+            $script:filterTimer.Stop()
+            $todo = @($script:pendingFilters); $script:pendingFilters.Clear()
+            foreach ($n in $todo) {
+                try {
+                    switch ($n) {
+                        'Detail'  { Update-DetailFilter }
+                        'Feature' { Update-FeatureFilter }
+                        'Dlp'     { Update-DlpFilter }
+                        'Res'     { Update-ResFilter }
+                    }
+                }
+                catch { $ui.lblStatus.Text = "Filter: $($_.Exception.Message)" }
+            }
+        })
+    }
+    $script:filterTimer.Stop(); $script:filterTimer.Start()
+}
+
+function Start-Export {
+    # Fragt den Zielordner ab und exportiert im Hintergrund; liefert den Ordner oder $null
+    param([hashtable]$TaskArgs, [string]$Description, [string]$Start)
+    if ($sync.Busy) {
+        [System.Windows.MessageBox]::Show('Bitte warten, bis der laufende Vorgang beendet ist.', 'Export', 'OK', 'Information') | Out-Null
+        return $null
+    }
+    $s = Get-SettingsFromUi; if (-not $s) { return $null }
+    $s.ExportCsv = $true
+    $folder = Select-Folder -Description $Description -Start $(if ($Start) { $Start } else { $s.CollectFolder })
+    if (-not $folder) { return $null }
+    $TaskArgs.Folder = $folder; $TaskArgs.Settings = $s
+    Write-Log "Export nach $folder gestartet..."
+    Start-BackgroundTask -Work { param($a) Invoke-ExportTask -A $a } -TaskArgs $TaskArgs
+    return $folder
 }
 
 $script:bg = $null
 function Start-BackgroundTask {
     param([scriptblock]$Work, [hashtable]$TaskArgs, [switch]$STA)
     if ($sync.Busy) { return }
+    if ($script:bg) {   # vorherigen, bereits beendeten Runspace freigeben
+        try { $script:bg.PS.EndInvoke($script:bg.Handle) | Out-Null } catch {}
+        try { $script:bg.PS.Dispose(); $script:bg.RS.Dispose() } catch {}
+        $script:bg = $null
+    }
     $sync.Busy = $true; $sync.Cancel = $false; $sync.StopNow = $false; $sync.Progress = 0; $sync.ProgressText = ''
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = $(if ($STA) { 'STA' } else { 'MTA' })   # STA fuer interaktive Anmeldung (Purview)
@@ -2560,22 +2998,12 @@ function Update-ButtonState {
     $busy = [bool]$sync.Busy
     if ($script:lastBusy -eq $busy) { return }
     $script:lastBusy = $busy
-    foreach ($n in 'btnStart', 'btnTest', 'btnAnalyzeFolder', 'btnAnalyzeFiles', 'btnLoadServers', 'btnSaveSettings', 'btnResetSettings', 'btnFeatures', 'btnDlpLoad', 'btnResStart') { $ui[$n].IsEnabled = -not $busy }
+    foreach ($n in 'btnStart', 'btnTest', 'btnAnalyzeFolder', 'btnAnalyzeFiles', 'btnLoadServers', 'btnSaveSettings', 'btnResetSettings', 'btnFeatures', 'btnDlpLoad', 'btnResStart', 'btnCleanup') { $ui[$n].IsEnabled = -not $busy }
     foreach ($n in 'btnStopNow', 'btnCancel', 'btnResStop', 'btnResCancel') { $ui[$n].IsEnabled = $busy }
     $ui.txtServers.IsReadOnly = $busy
 }
 
 $script:Results = $null
-$script:DetailWorker = '(alle)'
-$script:DetailText = ''
-$script:DetailPredicate = [Predicate[object]] {
-    param($o)
-    if ($script:DetailWorker -and $script:DetailWorker -ne '(alle)' -and "$($o.Worker)" -ne $script:DetailWorker) { return $false }
-    if ([string]::IsNullOrWhiteSpace($script:DetailText)) { return $true }
-    foreach ($p in $o.PSObject.Properties) { if ("$($p.Value)" -like "*$($script:DetailText)*") { return $true } }
-    return $false
-}
-
 function Update-DetailView {
     if (-not $script:Results) { return }
     $key = "$($ui.cmbDetailSet.SelectedItem.Tag)"
@@ -2586,12 +3014,10 @@ function Update-DetailView {
 
 function Update-DetailFilter {
     if (-not $ui.gridDetails.ItemsSource) { $ui.lblDetailCount.Text = ''; return }
-    $script:DetailWorker = "$($ui.cmbDetailWorker.SelectedItem)"
-    $script:DetailText = $ui.txtDetailFilter.Text
-    $view = [System.Windows.Data.CollectionViewSource]::GetDefaultView($ui.gridDetails.ItemsSource)
-    $view.Filter = $script:DetailPredicate
-    $view.Refresh()
-    $c = 0; foreach ($x in $view) { $c++ }
+    $inc = @{}
+    $w = "$($ui.cmbDetailWorker.SelectedItem)"
+    if ($w -and $w -ne '(alle)') { $inc['Worker'] = $w }
+    $c = Set-GridFilter $ui.gridDetails (New-RowFilter -Text $ui.txtDetailFilter.Text -Include $inc)
     $ui.lblDetailCount.Text = "$c Eintraege"
 }
 
@@ -2661,16 +3087,6 @@ foreach ($g in 'gridServers', 'gridSummary', 'gridPaths', 'gridProcs', 'gridExts
 
 #----- Defender-Features: Ansicht, Filter, Details -----
 $script:FeatResults = $null
-$script:FeatText = ''; $script:FeatDiff = $false; $script:FeatWarn = $false
-$script:FeatPredicate = [Predicate[object]] {
-    param($o)
-    if ($script:FeatDiff -and $o.PSObject.Properties['Abweichung'] -and $o.Abweichung -ne 'ja') { return $false }
-    if ($script:FeatWarn -and $o.Bewertung -notin 'Warnung', 'Fehler') { return $false }
-    if ([string]::IsNullOrWhiteSpace($script:FeatText)) { return $true }
-    foreach ($p in $o.PSObject.Properties) { if ("$($p.Value)" -like "*$($script:FeatText)*") { return $true } }
-    return $false
-}
-
 function Update-FeatureView {
     if (-not $script:FeatResults) { return }
     $data = switch ($ui.cmbFeatView.SelectedIndex) { 1 { $script:FeatResults.Matrix } 2 { $script:FeatResults.List } default { $script:FeatResults.Overview } }
@@ -2681,13 +3097,10 @@ function Update-FeatureView {
 
 function Update-FeatureFilter {
     if (-not $ui.gridFeatures.ItemsSource) { $ui.lblFeatCount.Text = ''; return }
-    $script:FeatText = $ui.txtFeatFilter.Text
-    $script:FeatDiff = [bool]$ui.chkFeatDiffOnly.IsChecked -and $ui.cmbFeatView.SelectedIndex -eq 1
-    $script:FeatWarn = [bool]$ui.chkFeatWarnOnly.IsChecked
-    $view = [System.Windows.Data.CollectionViewSource]::GetDefaultView($ui.gridFeatures.ItemsSource)
-    $view.Filter = $script:FeatPredicate
-    $view.Refresh()
-    $c = 0; foreach ($x in $view) { $c++ }
+    $inc = @{}
+    if ([bool]$ui.chkFeatDiffOnly.IsChecked -and $ui.cmbFeatView.SelectedIndex -eq 1) { $inc['Abweichung'] = 'ja' }
+    if ([bool]$ui.chkFeatWarnOnly.IsChecked) { $inc['Bewertung'] = 'Warnung', 'Fehler' }
+    $c = Set-GridFilter $ui.gridFeatures (New-RowFilter -Text $ui.txtFeatFilter.Text -Include $inc)
     $ui.lblFeatCount.Text = "$c Zeilen · $(@($script:FeatResults.Workers).Count) Worker · $('{0:dd.MM.yyyy HH:mm}' -f $script:FeatResults.Created)"
 }
 
@@ -2700,26 +3113,11 @@ function Show-FeatureResults {
 
 #----- DLP: Ansicht, Filter, Details -----
 $script:DlpRows = $null
-$script:DlpText = ''; $script:DlpActive = $false
-$script:DlpPredicate = [Predicate[object]] {
-    param($o)
-    if ($script:DlpActive -and $o.Bewertung -eq 'Aus') { return $false }
-    if ([string]::IsNullOrWhiteSpace($script:DlpText)) { return $true }
-    foreach ($p in $o.PSObject.Properties) {
-        if ($p.Name -eq 'Raw') { continue }
-        if ("$($p.Value)" -like "*$($script:DlpText)*") { return $true }
-    }
-    return $false
-}
-
 function Update-DlpFilter {
     if (-not $ui.gridDlp.ItemsSource) { $ui.lblDlpCount.Text = ''; return }
-    $script:DlpText = $ui.txtDlpFilter.Text
-    $script:DlpActive = [bool]$ui.chkDlpActiveOnly.IsChecked
-    $view = [System.Windows.Data.CollectionViewSource]::GetDefaultView($ui.gridDlp.ItemsSource)
-    $view.Filter = $script:DlpPredicate
-    $view.Refresh()
-    $c = 0; foreach ($x in $view) { $c++ }
+    $exc = @{}
+    if ([bool]$ui.chkDlpActiveOnly.IsChecked) { $exc['Bewertung'] = 'Aus' }
+    $c = Set-GridFilter $ui.gridDlp (New-RowFilter -Text $ui.txtDlpFilter.Text -Exclude $exc -SkipProps 'Raw')
     $pol = @($script:DlpRows | Where-Object { $_.Richtlinie -notlike '(*' } | ForEach-Object Richtlinie | Select-Object -Unique).Count
     $ui.lblDlpCount.Text = "$c Zeilen · $pol Richtlinie(n)"
 }
@@ -2752,24 +3150,15 @@ function Update-ResFilter {
     if (-not $script:ResResults) { $ui.lblResInfo.Text = ''; return }
     $w = "$($ui.cmbResWorker.SelectedItem)"
     if (-not $w) { $w = '(alle)' }
-    $t = $ui.txtResFilter.Text
-    $d = [bool]$ui.chkResDefOnly.IsChecked
-    $pred = [Predicate[object]]({
-        param($o)
-        if ($w -ne '(alle)' -and $o.PSObject.Properties['Worker'] -and "$($o.Worker)" -ne $w) { return $false }
-        if ($d -and $o.PSObject.Properties['Kategorie'] -and $o.Kategorie -ne 'Defender') { return $false }
-        if ([string]::IsNullOrWhiteSpace($t)) { return $true }
-        foreach ($p in $o.PSObject.Properties) { if ("$($p.Value)" -like "*$t*") { return $true } }
-        return $false
-    }.GetNewClosure())
-    foreach ($g in 'gridResCats', 'gridResProcs', 'gridResTicks') {
-        if (-not $ui[$g].ItemsSource) { continue }
-        $view = [System.Windows.Data.CollectionViewSource]::GetDefaultView($ui[$g].ItemsSource)
-        $view.Filter = $pred
-        $view.Refresh()
-    }
+    $inc = @{}
+    if ($w -ne '(alle)') { $inc['Worker'] = $w }
+    if ([bool]$ui.chkResDefOnly.IsChecked) { $inc['Kategorie'] = 'Defender' }
+    $pred = New-RowFilter -Text $ui.txtResFilter.Text -Include $inc
     $c = 0
-    if ($ui.gridResProcs.ItemsSource) { foreach ($x in [System.Windows.Data.CollectionViewSource]::GetDefaultView($ui.gridResProcs.ItemsSource)) { $c++ } }
+    foreach ($g in 'gridResCats', 'gridResProcs', 'gridResTicks') {
+        $n = Set-GridFilter $ui[$g] $pred
+        if ($g -eq 'gridResProcs') { $c = $n }
+    }
     $ui.lblResInfo.Text = ('{0} Worker · {1} Prozesszeilen sichtbar · {2:dd.MM.yyyy HH:mm}' -f @($script:ResResults.Workers).Count, $c, $script:ResResults.Created)
 }
 
@@ -2847,7 +3236,7 @@ $ui.btnAnalyzeFolder.Add_Click({
     $s = Get-SettingsFromUi; if (-not $s) { return }
     $folder = Select-Folder -Description 'Ordner mit ETL-Dateien waehlen' -Start $s.CollectFolder
     if (-not $folder) { return }
-    $files = @(Get-ChildItem -Path $folder -Filter *.etl -File | Sort-Object Name | ForEach-Object FullName)
+    $files = @(Get-ChildItem -LiteralPath $folder -Filter *.etl -File | Sort-Object Name | ForEach-Object FullName)
     if (-not $files) { [System.Windows.MessageBox]::Show('Keine .etl-Dateien im gewaehlten Ordner.', 'ETL', 'OK', 'Information') | Out-Null; return }
     Start-BackgroundTask -Work { param($a) Invoke-FolderAnalysis -A $a } -TaskArgs @{ Files = $files; Settings = $s }
 })
@@ -2865,19 +3254,8 @@ $ui.btnAnalyzeFiles.Add_Click({
 
 $ui.btnExport.Add_Click({
     if (-not $script:Results) { [System.Windows.MessageBox]::Show('Noch keine Ergebnisse vorhanden.', 'Export', 'OK', 'Information') | Out-Null; return }
-    $s = Get-SettingsFromUi; if (-not $s) { return }
-    $s.ExportCsv = $true
-    $folder = Select-Folder -Description 'Zielordner fuer den Export' -Start $script:Results.OutputFolder
-    if (-not $folder) { return }
-    try {
-        $window.Cursor = [System.Windows.Input.Cursors]::Wait
-        $files = Export-Results -Results $script:Results -Folder $folder -Settings $s
-        $script:Results.OutputFolder = $folder
-        Write-Log "Export: $($files.Count) Datei(en) nach $folder"
-        [System.Windows.MessageBox]::Show("$($files.Count) Datei(en) exportiert nach:`n$folder", 'Export', 'OK', 'Information') | Out-Null
-    }
-    catch { [System.Windows.MessageBox]::Show("Export fehlgeschlagen:`n$($_.Exception.Message)", 'Export', 'OK', 'Error') | Out-Null }
-    finally { $window.Cursor = $null }
+    $folder = Start-Export -TaskArgs @{ Results = $script:Results } -Description 'Zielordner fuer den Export' -Start $script:Results.OutputFolder
+    if ($folder) { $script:Results.OutputFolder = $folder }
 })
 
 $ui.btnOpenFolder.Add_Click({
@@ -2908,7 +3286,7 @@ $ui.btnResetSettings.Add_Click({
 
 $ui.cmbDetailSet.Add_SelectionChanged({ Update-DetailView })
 $ui.cmbDetailWorker.Add_SelectionChanged({ Update-DetailFilter })
-$ui.txtDetailFilter.Add_TextChanged({ Update-DetailFilter })
+$ui.txtDetailFilter.Add_TextChanged({ Request-Filter 'Detail' })
 
 #----- Ressourcen: Defender vs. Rest -----
 $ui.btnResStart.Add_Click({
@@ -2940,27 +3318,19 @@ $ui.btnResCancel.Add_Click({
 
 $ui.btnResExport.Add_Click({
     if (-not $script:ResResults) { [System.Windows.MessageBox]::Show('Noch keine Messung vorhanden.', 'Export', 'OK', 'Information') | Out-Null; return }
-    $s = Get-SettingsFromUi; if (-not $s) { return }
-    $folder = Select-Folder -Description 'Zielordner fuer den Export der Ressourcenmessung' -Start $s.CollectFolder
-    if (-not $folder) { return }
-    try {
-        $sets = [ordered]@{
-            'Ressourcen_Uebersicht'           = $script:ResResults.Summary
-            'Ressourcen_Vergleich_Kategorien' = $script:ResResults.CatPivot
-            'Ressourcen_Kategorien'           = $script:ResResults.Cats
-            'Ressourcen_Prozesse'             = $script:ResResults.Procs
-            'Ressourcen_Verlauf'              = $script:ResResults.Ticks
-        }
-        $files = @(Export-Table -Sets $sets -Folder $folder -Settings $s -XlsxName 'Ressourcen_Defender_vs_Rest.xlsx')
-        Set-Content -Path (Join-Path $folder 'Ressourcen_Hinweise.txt') -Value $script:ResResults.Hints -Encoding UTF8
-        Write-Log "Ressourcen-Export: $($files.Count + 1) Datei(en) nach $folder"
-        [System.Windows.MessageBox]::Show("$($files.Count + 1) Datei(en) exportiert nach:`n$folder", 'Export', 'OK', 'Information') | Out-Null
+    $sets = [ordered]@{
+        'Ressourcen_Uebersicht'           = $script:ResResults.Summary
+        'Ressourcen_Vergleich_Kategorien' = $script:ResResults.CatPivot
+        'Ressourcen_Kategorien'           = $script:ResResults.Cats
+        'Ressourcen_Prozesse'             = $script:ResResults.Procs
+        'Ressourcen_Verlauf'              = $script:ResResults.Ticks
     }
-    catch { [System.Windows.MessageBox]::Show("Export fehlgeschlagen:`n$($_.Exception.Message)", 'Export', 'OK', 'Error') | Out-Null }
+    $null = Start-Export -Description 'Zielordner fuer den Export der Ressourcenmessung' -TaskArgs @{
+        Sets = $sets; XlsxName = 'Ressourcen_Defender_vs_Rest.xlsx'; Hints = $script:ResResults.Hints; HintsFile = 'Ressourcen_Hinweise.txt' }
 })
 
 $ui.cmbResWorker.Add_SelectionChanged({ Update-ResFilter })
-$ui.txtResFilter.Add_TextChanged({ Update-ResFilter })
+$ui.txtResFilter.Add_TextChanged({ Request-Filter 'Res' })
 $ui.chkResDefOnly.Add_Click({ Update-ResFilter })
 
 #----- Defender-Features -----
@@ -2978,26 +3348,18 @@ $ui.btnFeatures.Add_Click({
 
 $ui.btnFeatExport.Add_Click({
     if (-not $script:FeatResults) { [System.Windows.MessageBox]::Show('Noch keine Features eingelesen.', 'Export', 'OK', 'Information') | Out-Null; return }
-    $s = Get-SettingsFromUi; if (-not $s) { return }
-    $folder = Select-Folder -Description 'Zielordner fuer den Feature-Export' -Start $s.CollectFolder
-    if (-not $folder) { return }
-    try {
-        $sets = [ordered]@{
-            'Defender_Features_Uebersicht' = $script:FeatResults.Overview
-            'Defender_Features_Matrix'     = $script:FeatResults.Matrix
-            'Defender_Features_Liste'      = $script:FeatResults.List
-        }
-        $files = Export-Table -Sets $sets -Folder $folder -Settings $s -XlsxName 'Defender_Features.xlsx'
-        Write-Log "Feature-Export: $($files.Count) Datei(en) nach $folder"
-        [System.Windows.MessageBox]::Show("$($files.Count) Datei(en) exportiert nach:`n$folder", 'Export', 'OK', 'Information') | Out-Null
+    $sets = [ordered]@{
+        'Defender_Features_Uebersicht' = $script:FeatResults.Overview
+        'Defender_Features_Matrix'     = $script:FeatResults.Matrix
+        'Defender_Features_Liste'      = $script:FeatResults.List
     }
-    catch { [System.Windows.MessageBox]::Show("Export fehlgeschlagen:`n$($_.Exception.Message)", 'Export', 'OK', 'Error') | Out-Null }
+    $null = Start-Export -Description 'Zielordner fuer den Feature-Export' -TaskArgs @{ Sets = $sets; XlsxName = 'Defender_Features.xlsx' }
 })
 
 $ui.cmbFeatView.Add_SelectionChanged({ Update-FeatureView })
 $ui.chkFeatDiffOnly.Add_Click({ Update-FeatureFilter })
 $ui.chkFeatWarnOnly.Add_Click({ Update-FeatureFilter })
-$ui.txtFeatFilter.Add_TextChanged({ Update-FeatureFilter })
+$ui.txtFeatFilter.Add_TextChanged({ Request-Filter 'Feature' })
 $ui.gridFeatures.Add_SelectionChanged({ $ui.txtFeatDetail.Text = Format-RowDetail $ui.gridFeatures.SelectedItem })
 
 #----- DLP (Purview) -----
@@ -3013,18 +3375,11 @@ $ui.btnDlpLoad.Add_Click({
 
 $ui.btnDlpExport.Add_Click({
     if (-not $script:DlpRows) { [System.Windows.MessageBox]::Show('Noch keine DLP-Regeln eingelesen.', 'Export', 'OK', 'Information') | Out-Null; return }
-    $s = Get-SettingsFromUi; if (-not $s) { return }
-    $folder = Select-Folder -Description 'Zielordner fuer den DLP-Export' -Start $s.CollectFolder
-    if (-not $folder) { return }
-    try {
-        $files = Export-Table -Sets ([ordered]@{ 'DLP_Richtlinien_Regeln' = $script:DlpRows }) -Folder $folder -Settings $s -XlsxName 'DLP_Richtlinien.xlsx'
-        Write-Log "DLP-Export: $($files.Count) Datei(en) nach $folder"
-        [System.Windows.MessageBox]::Show("$($files.Count) Datei(en) exportiert nach:`n$folder", 'Export', 'OK', 'Information') | Out-Null
-    }
-    catch { [System.Windows.MessageBox]::Show("Export fehlgeschlagen:`n$($_.Exception.Message)", 'Export', 'OK', 'Error') | Out-Null }
+    $null = Start-Export -Description 'Zielordner fuer den DLP-Export' -TaskArgs @{
+        Sets = ([ordered]@{ 'DLP_Richtlinien_Regeln' = $script:DlpRows }); XlsxName = 'DLP_Richtlinien.xlsx' }
 })
 
-$ui.txtDlpFilter.Add_TextChanged({ Update-DlpFilter })
+$ui.txtDlpFilter.Add_TextChanged({ Request-Filter 'Dlp' })
 $ui.chkDlpActiveOnly.Add_Click({ Update-DlpFilter })
 $ui.gridDlp.Add_SelectionChanged({
     $o = $ui.gridDlp.SelectedItem
@@ -3032,12 +3387,34 @@ $ui.gridDlp.Add_SelectionChanged({
     else { $ui.txtDlpDetail.Text = '' }
 })
 
+$ui.btnCleanup.Add_Click({
+    $s = Get-SettingsFromUi; if (-not $s) { return }
+    $servers = Get-ServerList
+    if (-not $servers) { [System.Windows.MessageBox]::Show('Bitte mindestens einen Server eingeben.', 'Server', 'OK', 'Information') | Out-Null; return }
+    $msg = "Auf $($servers.Count) Server(n) laufende Aufnahmen dieses Tools abbrechen (wpr -cancel -instancename $($s.Instance)) und dessen Dateien in $($s.RemoteFolder) entfernen?`n`nJa = auch alle ETL-Dateien in diesem Ordner loeschen`nNein = ETL-Dateien behalten`nAbbrechen = nichts tun"
+    $a = [System.Windows.MessageBox]::Show($msg, 'Aufnahmen abbrechen & aufraeumen', 'YesNoCancel', 'Warning')
+    if ($a -eq 'Cancel') { return }
+    $cred = Get-Credentials $s; if ($s.UseCredential -and -not $cred) { return }
+    Initialize-ServerStatus $servers
+    Start-BackgroundTask -Work { param($a) Invoke-EmergencyCleanup -A $a } -TaskArgs @{ Servers = $servers; Settings = $s; Credential = $cred; DeleteEtl = ($a -eq 'Yes') }
+})
+
+$script:closePending = $null
+$script:forceClose = $false
 $window.Add_Closing({
     param($sender, $e)
-    if ($sync.Busy) {
-        $a = [System.Windows.MessageBox]::Show("Ein Vorgang laeuft noch. Trotzdem schliessen?`nLaufende Aufnahmen auf den Workern muessen dann manuell gestoppt werden (wpr -cancel -instancename $($ui.txtInstance.Text)).", 'Beenden', 'YesNo', 'Warning')
-        if ($a -ne 'Yes') { $e.Cancel = $true; return }
+    if ($sync.Busy -and -not $script:forceClose) {
+        # Nicht sofort schliessen: erst den Vorgang abbrechen und auf den Workern aufraeumen lassen
+        $e.Cancel = $true
+        if ($script:closePending) { return }
+        $a = [System.Windows.MessageBox]::Show("Ein Vorgang laeuft noch. Abbrechen und beenden?`n`nLaufende Aufnahmen werden auf den Workern abgebrochen und aufgeraeumt. Das Fenster schliesst danach automatisch.", 'Beenden', 'YesNo', 'Warning')
+        if ($a -ne 'Yes') { return }
         $sync.Cancel = $true
+        $script:closePending = Get-Date
+        $window.Title = 'Defender Performance Analyzer – wird beendet, bitte warten...'
+        $ui.tabMain.IsEnabled = $false
+        Write-Log 'Beenden angefordert: Vorgang wird abgebrochen und aufgeraeumt...' 'WARN'
+        return
     }
     try {
         $s = Get-DefaultSettings
@@ -3060,7 +3437,7 @@ $timer.Add_Tick({
             $ui.txtLog.AppendText($sb.ToString())
             $ui.txtLog.ScrollToEnd()
             $ui.lblStatus.Text = $last
-            if ($sync.LogFile) { try { Add-Content -Path $sync.LogFile -Value $sb.ToString().TrimEnd() -Encoding UTF8 } catch {} }
+            if ($sync.LogFile) { try { Add-Content -Path $sync.LogFile -Value $sb.ToString().TrimEnd() -Encoding (Get-Utf8Bom) } catch {} }
         }
         if ($sync.ServersDirty) { $sync.ServersDirty = $false; $ui.gridServers.Items.Refresh() }
         $ui.pbProgress.Value = [double]$sync.Progress
@@ -3070,6 +3447,19 @@ $timer.Add_Tick({
         if ($sync.DlpReady) { $sync.DlpReady = $false; Show-DlpResults $sync.DlpResults }
         if ($sync.ResReady) { $sync.ResReady = $false; Show-ResResults $sync.ResResults }
         Update-ButtonState
+        if ($script:closePending) {
+            # Schliessen, sobald der Hintergrundvorgang aufgeraeumt hat (spaetestens nach 3 Minuten)
+            $waited = ((Get-Date) - $script:closePending).TotalSeconds
+            if (-not $sync.Busy -or $waited -gt 180) {
+                if ($sync.Busy) {
+                    [System.Windows.MessageBox]::Show("Der Vorgang liess sich nicht innert 3 Minuten beenden.`nBitte nach dem Neustart des Tools 'Aufnahmen abbrechen & aufraeumen' ausfuehren.", 'Beenden', 'OK', 'Warning') | Out-Null
+                }
+                $script:closePending = $null
+                $script:forceClose = $true
+                $window.Close()
+                return
+            }
+        }
         if (-not $sync.Busy -and $script:bg -and $script:bg.Handle.IsCompleted) {
             try { $script:bg.PS.EndInvoke($script:bg.Handle) | Out-Null } catch {}
             $script:bg.PS.Dispose(); $script:bg.RS.Dispose(); $script:bg = $null
