@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<rect x="0" y="0" width="1200" height="720" rx="8" fill="#f3f4f6" stroke="#9ca3af" stroke-width="1"/>
+<rect x="0" y="0" width="1200" height="32" rx="8" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="0" y="16" width="1200" height="16" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="14" y="21" font-size="12" fill="#111827" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender Performance Analyzer – Citrix Worker</text>
+<line x1="1082" y1="16" x2="1094" y2="16" stroke="#374151"/>
+<rect x="1122" y="10" width="11" height="11" rx="0" fill="none" stroke="#374151" stroke-width="1"/>
+<path d="M1162,10 l11,11 M1173,10 l-11,11" stroke="#374151"/>
+<rect x="0" y="32" width="1200" height="58" rx="0" fill="#1F3864" stroke="none" stroke-width="1"/>
+<text x="16" y="58" font-size="18" fill="#ffffff" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender Performance Analyzer</text>
+<text x="16" y="78" font-size="12" fill="#C9D3E6" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Aufnahme und Vergleich der Defender-Scanlast auf Citrix-Workern</text>
+<rect x="10" y="101" width="149" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="84.5" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Server &amp; Aufnahme</text>
+<rect x="161" y="101" width="102" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="212.0" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ergebnisse</text>
+<rect x="265" y="101" width="231" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="380.5" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ressourcen: Defender vs. Rest</text>
+<rect x="498" y="98" width="149" height="28" rx="0" fill="#ffffff" stroke="#c3c8d0" stroke-width="1"/>
+<rect x="499" y="124" width="147" height="4" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="572.5" y="117" font-size="12" fill="#111827" font-weight="600" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender-Features</text>
+<rect x="649" y="101" width="122" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="710.0" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">DLP (Purview)</text>
+<rect x="773" y="101" width="122" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="834.0" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Einstellungen</text>
+<rect x="897" y="101" width="95" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="944.5" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Protokoll</text>
+<rect x="10" y="126" width="1180" height="552" rx="0" fill="#ffffff" stroke="#c3c8d0" stroke-width="1"/>
+<rect x="11" y="124" width="1178" height="3" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="0" y="688" width="1200" height="32" rx="0" fill="#E5E7EB" stroke="none" stroke-width="1"/>
+<text x="12" y="709" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Features eingelesen: 5 Server, 5 Abweichungen, 2 Warnungen</text>
+<text x="1184" y="676" font-size="11" fill="#9ca3af" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">Schematische Darstellung · Beispieldaten</text>
+<rect x="22" y="136" width="200" height="26" rx="3" fill="#fdfdfd" stroke="#c3c8d0" stroke-width="1"/>
+<text x="122.0" y="153" font-size="12" fill="#111827" font-weight="600" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Features einlesen (Serverliste)</text>
+<rect x="230" y="136" width="100" height="26" rx="3" fill="#fdfdfd" stroke="#c3c8d0" stroke-width="1"/>
+<text x="280.0" y="153" font-size="12" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Exportieren...</text>
+<text x="342" y="153" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ansicht:</text>
+<rect x="394" y="137" width="200" height="24" rx="2" fill="#fff" stroke="#c3c8d0" stroke-width="1"/>
+<text x="402" y="153" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Matrix (Vergleich)</text>
+<path d="M578,146 l5,6 l5,-6" fill="none" stroke="#374151"/>
+<rect x="610" y="143" width="13" height="13" rx="2" fill="#fff" stroke="#6b7280" stroke-width="1"/>
+<text x="629" y="154" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Nur Abweichungen</text>
+<rect x="747" y="143" width="13" height="13" rx="2" fill="#fff" stroke="#6b7280" stroke-width="1"/>
+<text x="766" y="154" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Nur Warnungen/Fehler</text>
+<text x="910" y="153" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Filter:</text>
+<rect x="952" y="137" width="160" height="24" rx="2" fill="#fff" stroke="#c3c8d0" stroke-width="1"/>
+<text x="958" y="153" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif"></text>
+<text x="22" y="186" font-size="12" fill="#555" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Farben: orange = Warnung, rot = Fehler, blau = Abweichung zwischen Servern.</text>
+<rect x="22" y="200" width="1156" height="264" rx="0" fill="#fff" stroke="#d0d5dd" stroke-width="1"/>
+<rect x="22" y="200" width="1156" height="24" rx="0" fill="#eef1f5" stroke="#d0d5dd" stroke-width="1"/>
+<text x="28" y="216" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Bereich</text>
+<line x1="172" y1="200" x2="172" y2="464" stroke="#e5e7eb"/>
+<text x="178" y="216" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Feature</text>
+<line x1="422" y1="200" x2="422" y2="464" stroke="#e5e7eb"/>
+<text x="428" y="216" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W001</text>
+<line x1="542" y1="200" x2="542" y2="464" stroke="#e5e7eb"/>
+<text x="548" y="216" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W002</text>
+<line x1="662" y1="200" x2="662" y2="464" stroke="#e5e7eb"/>
+<text x="668" y="216" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W003</text>
+<line x1="782" y1="200" x2="782" y2="464" stroke="#e5e7eb"/>
+<text x="788" y="216" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W004</text>
+<line x1="902" y1="200" x2="902" y2="464" stroke="#e5e7eb"/>
+<text x="908" y="216" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W005</text>
+<line x1="1178" y1="200" x2="1178" y2="464" stroke="#e5e7eb"/>
+<rect x="22.5" y="224" width="1155" height="24" rx="0" fill="#fff" stroke="none" stroke-width="1"/>
+<line x1="22" y1="224" x2="1178" y2="224" stroke="#e5e7eb"/>
+<text x="28" y="240" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Antivirus</text>
+<text x="178" y="240" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Echtzeitschutz</text>
+<text x="428" y="240" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ein</text>
+<text x="548" y="240" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ein</text>
+<text x="668" y="240" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ein</text>
+<text x="788" y="240" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ein</text>
+<text x="908" y="240" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ein</text>
+<rect x="22.5" y="248" width="1155" height="24" rx="0" fill="#E3EEFF" stroke="none" stroke-width="1"/>
+<line x1="22" y1="248" x2="1178" y2="248" stroke="#e5e7eb"/>
+<text x="28" y="264" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Antivirus</text>
+<text x="178" y="264" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Plattformversion</text>
+<text x="428" y="264" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">4.18.25010.11</text>
+<text x="548" y="264" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">4.18.25010.11</text>
+<text x="668" y="264" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">4.18.24090.11</text>
+<text x="788" y="264" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">4.18.25010.11</text>
+<text x="908" y="264" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">4.18.25010.11</text>
+<rect x="22.5" y="272" width="1155" height="24" rx="0" fill="#E3EEFF" stroke="none" stroke-width="1"/>
+<line x1="22" y1="272" x2="1178" y2="272" stroke="#e5e7eb"/>
+<text x="28" y="288" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Cloud</text>
+<text x="178" y="288" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Cloud-Schutzstufe</text>
+<text x="428" y="288" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">High</text>
+<text x="548" y="288" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">High</text>
+<text x="668" y="288" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Default</text>
+<text x="788" y="288" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">High</text>
+<text x="908" y="288" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">High</text>
+<rect x="22.5" y="296" width="1155" height="24" rx="0" fill="#E3EEFF" stroke="none" stroke-width="1"/>
+<line x1="22" y1="296" x2="1178" y2="296" stroke="#e5e7eb"/>
+<text x="28" y="312" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">ASR</text>
+<text x="178" y="312" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Regeln im Blockmodus</text>
+<text x="536" y="312" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">12</text>
+<text x="656" y="312" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">12</text>
+<text x="776" y="312" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">12</text>
+<text x="896" y="312" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">12</text>
+<text x="1172" y="312" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">9</text>
+<rect x="22.5" y="320" width="1155" height="24" rx="0" fill="#E3EEFF" stroke="none" stroke-width="1"/>
+<line x1="22" y1="320" x2="1178" y2="320" stroke="#e5e7eb"/>
+<text x="28" y="336" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ausschluesse</text>
+<text x="178" y="336" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Pfade (Anzahl)</text>
+<text x="536" y="336" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">14</text>
+<text x="656" y="336" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">14</text>
+<text x="776" y="336" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">6</text>
+<text x="896" y="336" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">14</text>
+<text x="1172" y="336" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">14</text>
+<rect x="22.5" y="344" width="1155" height="24" rx="0" fill="#FFF1DC" stroke="none" stroke-width="1"/>
+<line x1="22" y1="344" x2="1178" y2="344" stroke="#e5e7eb"/>
+<text x="28" y="360" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ausschluesse</text>
+<text x="178" y="360" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">*.vhdx ausgeschlossen</text>
+<text x="428" y="360" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ja</text>
+<text x="548" y="360" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ja</text>
+<text x="668" y="360" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Nein</text>
+<text x="788" y="360" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ja</text>
+<text x="908" y="360" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ja</text>
+<rect x="22.5" y="368" width="1155" height="24" rx="0" fill="#FFF1DC" stroke="none" stroke-width="1"/>
+<line x1="22" y1="368" x2="1178" y2="368" stroke="#e5e7eb"/>
+<text x="28" y="384" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">MDE</text>
+<text x="178" y="384" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Onboarding-Status</text>
+<text x="428" y="384" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Onboarded</text>
+<text x="548" y="384" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Onboarded</text>
+<text x="668" y="384" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Onboarded</text>
+<text x="788" y="384" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Onboarded</text>
+<text x="908" y="384" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Nicht onboarded</text>
+<rect x="22.5" y="392" width="1155" height="24" rx="0" fill="#f8fafc" stroke="none" stroke-width="1"/>
+<line x1="22" y1="392" x2="1178" y2="392" stroke="#e5e7eb"/>
+<text x="28" y="408" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Herkunft</text>
+<text x="178" y="408" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Einstellungen aus</text>
+<text x="428" y="408" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">GPO</text>
+<text x="548" y="408" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">GPO</text>
+<text x="668" y="408" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">GPO</text>
+<text x="788" y="408" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">GPO</text>
+<text x="908" y="408" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">GPO</text>
+<rect x="22.5" y="416" width="1155" height="24" rx="0" fill="#fff" stroke="none" stroke-width="1"/>
+<line x1="22" y1="416" x2="1178" y2="416" stroke="#e5e7eb"/>
+<text x="28" y="432" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Netzwerkschutz</text>
+<text x="178" y="432" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Modus</text>
+<text x="428" y="432" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Audit</text>
+<text x="548" y="432" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Audit</text>
+<text x="668" y="432" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Audit</text>
+<text x="788" y="432" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Audit</text>
+<text x="908" y="432" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Audit</text>
+<rect x="22.5" y="440" width="1155" height="24" rx="0" fill="#E3EEFF" stroke="none" stroke-width="1"/>
+<line x1="22" y1="440" x2="1178" y2="440" stroke="#e5e7eb"/>
+<text x="28" y="456" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Endpoint DLP (Geraet)</text>
+<text x="178" y="456" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Policy vorhanden</text>
+<text x="428" y="456" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ja</text>
+<text x="548" y="456" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ja</text>
+<text x="668" y="456" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ja</text>
+<text x="788" y="456" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ja</text>
+<text x="908" y="456" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Nein</text>
+<line x1="172" y1="200" x2="172" y2="464" stroke="#e5e7eb"/>
+<line x1="422" y1="200" x2="422" y2="464" stroke="#e5e7eb"/>
+<line x1="542" y1="200" x2="542" y2="464" stroke="#e5e7eb"/>
+<line x1="662" y1="200" x2="662" y2="464" stroke="#e5e7eb"/>
+<line x1="782" y1="200" x2="782" y2="464" stroke="#e5e7eb"/>
+<line x1="902" y1="200" x2="902" y2="464" stroke="#e5e7eb"/>
+<line x1="1178" y1="200" x2="1178" y2="464" stroke="#e5e7eb"/>
+<rect x="22" y="482" width="1156" height="146" rx="3" fill="none" stroke="#d0d5dd" stroke-width="1"/>
+<rect x="30" y="474" width="131" height="16" rx="0" fill="#f3f4f6" stroke="none" stroke-width="1"/>
+<text x="35" y="486" font-size="12" fill="#1f2937" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Details zur Auswahl</text>
+<text x="36" y="504" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Consolas, Menlo, monospace">Bereich : Ausschluesse</text>
+<text x="36" y="524" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Consolas, Menlo, monospace">Feature : *.vhdx ausgeschlossen</text>
+<text x="36" y="544" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Consolas, Menlo, monospace">CTX-W003: Nein   (Bewertung: Warnung)</text>
+<text x="36" y="564" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Consolas, Menlo, monospace">Hinweis : FSLogix-Container (*.vhdx, *.vhdx.lock) gemaess Microsoft-Empfehlung ausschliessen.</text>
+</svg>

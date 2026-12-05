@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<rect x="0" y="0" width="1200" height="720" rx="8" fill="#f3f4f6" stroke="#9ca3af" stroke-width="1"/>
+<rect x="0" y="0" width="1200" height="32" rx="8" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="0" y="16" width="1200" height="16" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="14" y="21" font-size="12" fill="#111827" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender Performance Analyzer – Citrix Worker</text>
+<line x1="1082" y1="16" x2="1094" y2="16" stroke="#374151"/>
+<rect x="1122" y="10" width="11" height="11" rx="0" fill="none" stroke="#374151" stroke-width="1"/>
+<path d="M1162,10 l11,11 M1173,10 l-11,11" stroke="#374151"/>
+<rect x="0" y="32" width="1200" height="58" rx="0" fill="#1F3864" stroke="none" stroke-width="1"/>
+<text x="16" y="58" font-size="18" fill="#ffffff" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender Performance Analyzer</text>
+<text x="16" y="78" font-size="12" fill="#C9D3E6" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Aufnahme und Vergleich der Defender-Scanlast auf Citrix-Workern</text>
+<rect x="10" y="101" width="149" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="84.5" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Server &amp; Aufnahme</text>
+<rect x="161" y="98" width="102" height="28" rx="0" fill="#ffffff" stroke="#c3c8d0" stroke-width="1"/>
+<rect x="162" y="124" width="100" height="4" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="212.0" y="117" font-size="12" fill="#111827" font-weight="600" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ergebnisse</text>
+<rect x="265" y="101" width="231" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="380.5" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ressourcen: Defender vs. Rest</text>
+<rect x="498" y="101" width="149" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="572.5" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender-Features</text>
+<rect x="649" y="101" width="122" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="710.0" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">DLP (Purview)</text>
+<rect x="773" y="101" width="122" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="834.0" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Einstellungen</text>
+<rect x="897" y="101" width="95" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="944.5" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Protokoll</text>
+<rect x="10" y="126" width="1180" height="552" rx="0" fill="#ffffff" stroke="#c3c8d0" stroke-width="1"/>
+<rect x="11" y="124" width="1178" height="3" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="0" y="688" width="1200" height="32" rx="0" fill="#E5E7EB" stroke="none" stroke-width="1"/>
+<text x="12" y="709" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Auswertung abgeschlossen: 5 Worker, 0 Fehler</text>
+<text x="1184" y="676" font-size="11" fill="#9ca3af" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">Schematische Darstellung · Beispieldaten</text>
+<rect x="22" y="136" width="153" height="26" rx="3" fill="#fdfdfd" stroke="#c3c8d0" stroke-width="1"/>
+<text x="98.5" y="153" font-size="12" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Exportieren (CSV/Excel)</text>
+<rect x="183" y="136" width="141" height="26" rx="3" fill="#fdfdfd" stroke="#c3c8d0" stroke-width="1"/>
+<text x="253.5" y="153" font-size="12" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ausgabeordner oeffnen</text>
+<text x="336" y="153" font-size="12" fill="#555" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">5 Worker · Aufnahme 10 min · ausgewertet auf dem Worker</text>
+<rect x="22" y="172" width="119" height="24" rx="0" fill="#fff" stroke="#c3c8d0" stroke-width="1"/>
+<text x="81.5" y="188" font-size="12" fill="#111827" font-weight="600" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Zusammenfassung</text>
+<rect x="143" y="174" width="119" height="22" rx="0" fill="#e9ecf1" stroke="#d0d5dd" stroke-width="1"/>
+<text x="202.5" y="189" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Vergleich Pfade</text>
+<rect x="264" y="174" width="138" height="22" rx="0" fill="#e9ecf1" stroke="#d0d5dd" stroke-width="1"/>
+<text x="333.0" y="189" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Vergleich Prozesse</text>
+<rect x="404" y="174" width="171" height="22" rx="0" fill="#e9ecf1" stroke="#d0d5dd" stroke-width="1"/>
+<text x="489.5" y="189" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Vergleich Dateiendungen</text>
+<rect x="577" y="174" width="66" height="22" rx="0" fill="#e9ecf1" stroke="#d0d5dd" stroke-width="1"/>
+<text x="610.0" y="189" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Details</text>
+<rect x="22" y="202" width="1156" height="144" rx="0" fill="#fff" stroke="#d0d5dd" stroke-width="1"/>
+<rect x="22" y="202" width="1156" height="24" rx="0" fill="#eef1f5" stroke="#d0d5dd" stroke-width="1"/>
+<text x="28" y="218" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Scanlast (relativ)</text>
+<line x1="172" y1="202" x2="172" y2="346" stroke="#e5e7eb"/>
+<text x="178" y="218" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Worker</text>
+<line x1="262" y1="202" x2="262" y2="346" stroke="#e5e7eb"/>
+<text x="268" y="218" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Zeitraum_Min</text>
+<line x1="358" y1="202" x2="358" y2="346" stroke="#e5e7eb"/>
+<text x="364" y="218" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Scans_Total</text>
+<line x1="448" y1="202" x2="448" y2="346" stroke="#e5e7eb"/>
+<text x="454" y="218" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Scanzeit_Total_s</text>
+<line x1="564" y1="202" x2="564" y2="346" stroke="#e5e7eb"/>
+<text x="570" y="218" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Scans_pro_Min</text>
+<line x1="668" y1="202" x2="668" y2="346" stroke="#e5e7eb"/>
+<text x="674" y="218" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Scanzeit_s_pro_Min</text>
+<line x1="796" y1="202" x2="796" y2="346" stroke="#e5e7eb"/>
+<text x="802" y="218" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Top_Pfad</text>
+<line x1="996" y1="202" x2="996" y2="346" stroke="#e5e7eb"/>
+<text x="1002" y="218" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Top_Prozess</text>
+<line x1="1178" y1="202" x2="1178" y2="346" stroke="#e5e7eb"/>
+<rect x="22.5" y="226" width="1155" height="24" rx="0" fill="#fff" stroke="none" stroke-width="1"/>
+<line x1="22" y1="226" x2="1178" y2="226" stroke="#e5e7eb"/>
+<rect x="28" y="231" width="138" height="14" rx="0" fill="#e6e6e6" stroke="#bcbcbc" stroke-width="1"/>
+<rect x="28" y="231" width="138.0" height="14" rx="0" fill="#4F81BD" stroke="none" stroke-width="1"/>
+<text x="97.0" y="242" font-size="10" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">100 %</text>
+<text x="178" y="242" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W003</text>
+<text x="352" y="242" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">10</text>
+<text x="442" y="242" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">48210</text>
+<text x="558" y="242" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">412.6</text>
+<text x="662" y="242" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">4821.0</text>
+<text x="790" y="242" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">41.26</text>
+<text x="802" y="242" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">D:\FSLogix\Profiles</text>
+<text x="1002" y="242" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">frxsvc.exe</text>
+<rect x="22.5" y="250" width="1155" height="24" rx="0" fill="#f8fafc" stroke="none" stroke-width="1"/>
+<line x1="22" y1="250" x2="1178" y2="250" stroke="#e5e7eb"/>
+<rect x="28" y="255" width="138" height="14" rx="0" fill="#e6e6e6" stroke="#bcbcbc" stroke-width="1"/>
+<rect x="28" y="255" width="111.78" height="14" rx="0" fill="#4F81BD" stroke="none" stroke-width="1"/>
+<text x="97.0" y="266" font-size="10" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">81 %</text>
+<text x="178" y="266" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W001</text>
+<text x="352" y="266" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">10</text>
+<text x="442" y="266" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">41877</text>
+<text x="558" y="266" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">334.1</text>
+<text x="662" y="266" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">4187.7</text>
+<text x="790" y="266" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">33.41</text>
+<text x="802" y="266" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">C:\Program Files\Citrix</text>
+<text x="1002" y="266" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">ctxsvchost.exe</text>
+<rect x="22.5" y="274" width="1155" height="24" rx="0" fill="#fff" stroke="none" stroke-width="1"/>
+<line x1="22" y1="274" x2="1178" y2="274" stroke="#e5e7eb"/>
+<rect x="28" y="279" width="138" height="14" rx="0" fill="#e6e6e6" stroke="#bcbcbc" stroke-width="1"/>
+<rect x="28" y="279" width="102.12" height="14" rx="0" fill="#4F81BD" stroke="none" stroke-width="1"/>
+<text x="97.0" y="290" font-size="10" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">74 %</text>
+<text x="178" y="290" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W004</text>
+<text x="352" y="290" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">10</text>
+<text x="442" y="290" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">39540</text>
+<text x="558" y="290" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">305.3</text>
+<text x="662" y="290" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">3954.0</text>
+<text x="790" y="290" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">30.53</text>
+<text x="802" y="290" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">C:\Users\...\AppData\Local</text>
+<text x="1002" y="290" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">msedge.exe</text>
+<rect x="22.5" y="298" width="1155" height="24" rx="0" fill="#f8fafc" stroke="none" stroke-width="1"/>
+<line x1="22" y1="298" x2="1178" y2="298" stroke="#e5e7eb"/>
+<rect x="28" y="303" width="138" height="14" rx="0" fill="#e6e6e6" stroke="#bcbcbc" stroke-width="1"/>
+<rect x="28" y="303" width="95.22" height="14" rx="0" fill="#4F81BD" stroke="none" stroke-width="1"/>
+<text x="97.0" y="314" font-size="10" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">69 %</text>
+<text x="178" y="314" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W002</text>
+<text x="352" y="314" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">10</text>
+<text x="442" y="314" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">37102</text>
+<text x="558" y="314" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">284.9</text>
+<text x="662" y="314" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">3710.2</text>
+<text x="790" y="314" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">28.49</text>
+<text x="802" y="314" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">C:\Program Files\Microsoft Office</text>
+<text x="1002" y="314" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">outlook.exe</text>
+<rect x="22.5" y="322" width="1155" height="24" rx="0" fill="#fff" stroke="none" stroke-width="1"/>
+<line x1="22" y1="322" x2="1178" y2="322" stroke="#e5e7eb"/>
+<rect x="28" y="327" width="138" height="14" rx="0" fill="#e6e6e6" stroke="#bcbcbc" stroke-width="1"/>
+<rect x="28" y="327" width="75.9" height="14" rx="0" fill="#4F81BD" stroke="none" stroke-width="1"/>
+<text x="97.0" y="338" font-size="10" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">55 %</text>
+<text x="178" y="338" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W005</text>
+<text x="352" y="338" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">10</text>
+<text x="442" y="338" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">30311</text>
+<text x="558" y="338" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">227.0</text>
+<text x="662" y="338" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">3031.1</text>
+<text x="790" y="338" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">22.70</text>
+<text x="802" y="338" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">C:\Windows\System32</text>
+<text x="1002" y="338" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">svchost.exe</text>
+<line x1="172" y1="202" x2="172" y2="346" stroke="#e5e7eb"/>
+<line x1="262" y1="202" x2="262" y2="346" stroke="#e5e7eb"/>
+<line x1="358" y1="202" x2="358" y2="346" stroke="#e5e7eb"/>
+<line x1="448" y1="202" x2="448" y2="346" stroke="#e5e7eb"/>
+<line x1="564" y1="202" x2="564" y2="346" stroke="#e5e7eb"/>
+<line x1="668" y1="202" x2="668" y2="346" stroke="#e5e7eb"/>
+<line x1="796" y1="202" x2="796" y2="346" stroke="#e5e7eb"/>
+<line x1="996" y1="202" x2="996" y2="346" stroke="#e5e7eb"/>
+<line x1="1178" y1="202" x2="1178" y2="346" stroke="#e5e7eb"/>
+<rect x="22" y="368" width="1156" height="260" rx="3" fill="none" stroke="#d0d5dd" stroke-width="1"/>
+<rect x="30" y="360" width="61" height="16" rx="0" fill="#f3f4f6" stroke="none" stroke-width="1"/>
+<text x="35" y="372" font-size="12" fill="#1f2937" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Hinweise</text>
+<rect x="34" y="379" width="68" height="20" rx="10" fill="#fff" stroke="#b45309" stroke-width="1"/>
+<text x="68" y="393" font-size="11" fill="#b45309" font-weight="600" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Warnung</text>
+<text x="114" y="393" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W003: VHDX-Dateien werden gescannt (FSLogix-Container). Ausschluss für *.vhdx und *.vhdx.lock prüfen.</text>
+<rect x="34" y="409" width="68" height="20" rx="10" fill="#fff" stroke="#b45309" stroke-width="1"/>
+<text x="68" y="423" font-size="11" fill="#b45309" font-weight="600" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Warnung</text>
+<text x="114" y="423" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">FSLogix (frxsvc.exe, frxccds.exe) in den Top 10 der Prozesse auf 4 von 5 Workern.</text>
+<rect x="34" y="439" width="68" height="20" rx="10" fill="#fff" stroke="#1d4ed8" stroke-width="1"/>
+<text x="68" y="453" font-size="11" fill="#1d4ed8" font-weight="600" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Info</text>
+<text x="114" y="453" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Citrix-Pfad C:\Program Files\Citrix in den Top 10 der Pfade auf allen Workern.</text>
+<rect x="34" y="469" width="68" height="20" rx="10" fill="#fff" stroke="#1d4ed8" stroke-width="1"/>
+<text x="68" y="483" font-size="11" fill="#1d4ed8" font-weight="600" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Info</text>
+<text x="114" y="483" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Scanlast schwankt zwischen den Workern um Faktor 1.8 (CTX-W005 bis CTX-W003).</text>
+<rect x="34" y="499" width="68" height="20" rx="10" fill="#fff" stroke="#15803d" stroke-width="1"/>
+<text x="68" y="513" font-size="11" fill="#15803d" font-weight="600" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">OK</text>
+<text x="114" y="513" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Keine Scans mit Dauer über 5 s.</text>
+</svg>
