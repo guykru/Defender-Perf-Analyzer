@@ -2,18 +2,70 @@
 
 PowerShell-GUI (WPF), die misst und vergleicht, wie viel Leistung Microsoft Defender auf Citrix-Workern (Multisession, non-persistent) braucht. Alle Messungen laufen per PowerShell Remoting parallel auf mehreren Servern.
 
+Das Tool beantwortet vor allem drei Fragen:
+
+- **Was scannt Defender?** Pfade, Prozesse und Dateiendungen mit der grössten Scanzeit, pro Worker und im Vergleich.
+- **Wie viel kostet Defender im Vergleich zum Rest?** CPU, RAM und I/O von Defender gegenüber Citrix, FSLogix, Office, Browser und Windows.
+- **Wie ist Defender konfiguriert?** Aktive Einstellungen, ASR-Regeln, Ausschlüsse, MDE-Onboarding und DLP-Richtlinien, mit Abweichungen zwischen den Workern.
+
+![Überblick: Admin-PC, Citrix-Worker und Purview](docs/images/architektur.svg)
+
 ## Funktionen
 
 | Tab | Inhalt |
 |---|---|
-| **Server & Aufnahme** | Serverliste eingeben oder laden, Verbindung testen, Defender-Performance-Aufnahme (WPR) mit wählbarer Dauer starten, ETL-Dateien auswerten und optional einsammeln, laufende Aufnahmen abbrechen und aufräumen. Vorhandene ETL-Dateien lassen sich auch ohne neue Aufnahme auswerten. |
-| **Ergebnisse** | Scanlast pro Worker, Vergleich der gescannten Pfade, Prozesse und Dateiendungen, Detailansicht mit Filter, automatische Hinweise (z.B. VHDX wird gescannt, FSLogix/Citrix in den Top 10) |
-| **Ressourcen: Defender vs. Rest** | Misst CPU, RAM und I/O aller Prozesse und vergleicht Defender mit Citrix, FSLogix, Office, Browser, Windows und Sonstigen: Anteil, Kerne, Spitzen, Top-Prozesse, Verlauf |
-| **Defender-Features** | Aktive Defender-Einstellungen pro Worker: Antivirus, Cloud, ASR-Regeln, Netzwerkschutz, Ausschlüsse, MDE-Onboarding, GPO/MDM-Herkunft, Firewall, Endpoint-DLP-Status. Als Übersicht, Matrix mit Abweichungen und Liste. |
-| **DLP (Purview)** | DLP-Richtlinien und -Regeln aus dem Tenant (Modus, Geltungsbereich, Bedingungen, Endpoint-Aktionen) |
-| **Einstellungen** | Alle Parameter, gespeichert unter `%APPDATA%\DefenderPerfGui\settings.json` |
+| **Server & Aufnahme** | Serverliste eingeben oder aus Datei laden, Verbindung testen (inkl. freiem Platz im Remote-Ordner), Defender-Performance-Aufnahme (WPR) mit wählbarer Dauer starten, vorzeitig beenden oder abbrechen. ETL-Dateien auf dem Worker oder auf dem Admin-PC auswerten und optional einsammeln. Vorhandene ETL-Dateien oder ganze ETL-Ordner lassen sich auch ohne neue Aufnahme auswerten. |
+| **Ergebnisse** | Zusammenfassung mit Scanlast pro Worker, automatische Hinweise (z.B. VHDX wird gescannt, FSLogix/Citrix in den Top 10), Vergleich der gescannten Pfade, Prozesse und Dateiendungen über alle Worker, Detailansicht der einzelnen Scans mit Filter. |
+| **Ressourcen: Defender vs. Rest** | Misst CPU, RAM und I/O aller Prozesse über eine wählbare Dauer und ordnet sie Kategorien zu (Defender, Citrix, FSLogix, Office, Browser, Windows, Sonstige). Zeigt Übersicht pro Worker, Ergebnis mit Hinweisen, Vergleich der Kategorien, Top-Prozesse und Verlauf. Warnt, wenn der Defender-Anteil eine Schwelle überschreitet. |
+| **Defender-Features** | Aktive Defender-Einstellungen pro Worker: Antivirus, Cloud, ASR-Regeln, Netzwerkschutz, Ausschlüsse, MDE-Onboarding, GPO/MDM-Herkunft, Firewall, Endpoint-DLP-Status. Als Übersicht, Matrix mit Abweichungen und Liste; Filter «Nur Abweichungen» und «Nur Warnungen/Fehler». |
+| **DLP (Purview)** | DLP-Richtlinien und -Regeln aus dem Tenant (Modus, Geltungsbereich, Bedingungen, Endpoint-Aktionen), auf Wunsch nur Endpoint-DLP und nur aktive Regeln, mit Rohdaten zur Auswahl. |
+| **Einstellungen** | Alle Parameter (Aufnahme, Verbindung, Auswertung, Ressourcenmessung, Ablage & Export), gespeichert unter `%APPDATA%\DefenderPerfGui\settings.json`. |
+| **Protokoll** | Laufendes Protokoll aller Schritte, Warnungen und Fehler pro Server. |
 
-Alle Tabellen sind sortierbar und filterbar. Die Ergebnisse jedes Tabs lassen sich als CSV und (mit dem Modul `ImportExcel`) als Excel exportieren.
+Alle Tabellen sind sortierbar und filterbar. Die Ergebnisse jedes Tabs lassen sich als CSV und (mit dem Modul `ImportExcel`) als Excel exportieren; nach einer Auswertung auf Wunsch automatisch.
+
+## Ablauf einer Aufnahme
+
+```mermaid
+flowchart LR
+    A[Serverliste<br/>laden] --> B[Verbindung<br/>testen]
+    B --> C[Aufnahme starten<br/>WPR + Watchdog-Task]
+    C --> D{Dauer abgelaufen<br/>oder «Jetzt beenden»}
+    D --> E[Auswerten<br/>auf Worker oder Admin-PC]
+    E --> F[Ergebnisse,<br/>Hinweise, Vergleiche]
+    F --> G[Export<br/>CSV / Excel]
+    E --> H[Aufräumen<br/>ETL, Task, Instanz]
+    D -. Abbrechen / Fehler / Fenster schliessen .-> H
+```
+
+Die Ressourcenmessung und das Einlesen der Defender-Features laufen unabhängig davon in ihren eigenen Tabs, jeweils für alle Server der Serverliste.
+
+## Screenshots
+
+<!--
+Screenshots in docs/images/ ablegen und die Zeilen unten einkommentieren.
+Vor dem Hochladen Server-, Benutzer- und Domänennamen unkenntlich machen.
+![Server & Aufnahme](docs/images/server-aufnahme.png)
+![Ergebnisse](docs/images/ergebnisse.png)
+![Ressourcen: Defender vs. Rest](docs/images/ressourcen.png)
+![Defender-Features](docs/images/defender-features.png)
+-->
+
+_Screenshots der Oberfläche folgen._
+
+## Wichtige Standardwerte
+
+| Einstellung | Standard |
+|---|---|
+| Aufnahmedauer | 10 Minuten |
+| Remote-Ordner auf dem Worker | `C:\PerfLogs\DefenderPerf` (auf PVS/MCS auf die Cache-Disk legen) |
+| WPR-Instanzname | `DefenderPerfGui` |
+| Max. ETL-Grösse | 4096 MB |
+| Max. parallele Verbindungen | 32 |
+| Ressourcenmessung | 10 Minuten, Intervall 5 Sekunden |
+| Warnschwelle Defender-Anteil | 15 % |
+| Ablage auf dem Admin-PC | `Dokumente\DefenderPerf` |
+| CSV-Trennzeichen | `;` |
 
 ## Voraussetzungen
 

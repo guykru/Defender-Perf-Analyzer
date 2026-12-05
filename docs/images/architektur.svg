@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect width="960" height="470" rx="12" fill="#ffffff"/>
+
+  <!-- Admin-PC -->
+  <rect x="30" y="60" width="330" height="330" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+  <text x="195" y="90" text-anchor="middle" font-size="18" font-weight="600" fill="#1e3a8a">Admin-PC</text>
+  <text x="195" y="112" text-anchor="middle" font-size="13" fill="#334155">DefenderPerfAnalyzer-GUI.ps1 (WPF)</text>
+  <g font-size="13" fill="#0f172a">
+    <rect x="55" y="130" width="280" height="30" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+    <text x="70" y="150">Server &amp; Aufnahme</text>
+    <rect x="55" y="166" width="280" height="30" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+    <text x="70" y="186">Ergebnisse (Scanlast, Vergleiche)</text>
+    <rect x="55" y="202" width="280" height="30" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+    <text x="70" y="222">Ressourcen: Defender vs. Rest</text>
+    <rect x="55" y="238" width="280" height="30" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+    <text x="70" y="258">Defender-Features</text>
+    <rect x="55" y="274" width="280" height="30" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+    <text x="70" y="294">DLP (Purview)</text>
+    <rect x="55" y="310" width="280" height="30" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+    <text x="70" y="330">Einstellungen · Protokoll</text>
+  </g>
+  <text x="195" y="372" text-anchor="middle" font-size="12" fill="#475569">Export: CSV und Excel (ImportExcel)</text>
+
+  <!-- Worker stack -->
+  <rect x="612" y="78" width="320" height="300" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+  <rect x="606" y="72" width="320" height="300" rx="10" fill="#f0fdf4" stroke="#4ade80" stroke-width="1.5"/>
+  <rect x="600" y="66" width="320" height="300" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="2"/>
+  <text x="760" y="96" text-anchor="middle" font-size="18" font-weight="600" fill="#14532d">Citrix-Worker (1…n)</text>
+  <text x="760" y="118" text-anchor="middle" font-size="13" fill="#334155">Multisession, PVS/MCS, non-persistent</text>
+  <g font-size="13" fill="#0f172a">
+    <rect x="625" y="136" width="270" height="30" rx="6" fill="#ffffff" stroke="#86efac"/>
+    <text x="640" y="156">WPR-Aufnahme (Defender-Profil)</text>
+    <rect x="625" y="172" width="270" height="30" rx="6" fill="#ffffff" stroke="#86efac"/>
+    <text x="640" y="192">Get-MpPerformanceReport</text>
+    <rect x="625" y="208" width="270" height="30" rx="6" fill="#ffffff" stroke="#86efac"/>
+    <text x="640" y="228">CPU / RAM / I/O pro Prozess</text>
+    <rect x="625" y="244" width="270" height="30" rx="6" fill="#ffffff" stroke="#86efac"/>
+    <text x="640" y="264">Defender-Einstellungen, ASR, MDE</text>
+    <rect x="625" y="280" width="270" height="30" rx="6" fill="#ffffff" stroke="#86efac"/>
+    <text x="640" y="300">Watchdog-Task (Zeitabbruch)</text>
+  </g>
+  <text x="760" y="340" text-anchor="middle" font-size="12" fill="#475569">Ablage im Remote-Ordner (Cache-Disk)</text>
+
+  <!-- Arrows Admin <-> Worker -->
+  <line x1="365" y1="180" x2="594" y2="180" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+  <text x="480" y="168" text-anchor="middle" font-size="13" fill="#0f172a">PowerShell Remoting (WinRM)</text>
+  <text x="480" y="200" text-anchor="middle" font-size="12" fill="#475569">parallel auf allen Servern</text>
+  <line x1="594" y1="270" x2="365" y2="270" stroke="#475569" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a)"/>
+  <text x="480" y="258" text-anchor="middle" font-size="13" fill="#0f172a">Ergebnisse / ETL-Dateien</text>
+  <text x="480" y="290" text-anchor="middle" font-size="12" fill="#475569">Kopieren optional</text>
+
+  <!-- Purview -->
+  <rect x="400" y="400" width="300" height="50" rx="10" fill="#faf5ff" stroke="#9333ea" stroke-width="2"/>
+  <text x="550" y="422" text-anchor="middle" font-size="14" font-weight="600" fill="#581c87">Microsoft Purview (Tenant)</text>
+  <text x="550" y="440" text-anchor="middle" font-size="12" fill="#475569">DLP-Richtlinien via ExchangeOnlineManagement</text>
+  <path d="M400,425 L250,425 L250,394" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+
+  <text x="30" y="38" font-size="20" font-weight="700" fill="#0f172a">Defender Performance Analyzer · Überblick</text>
+</svg>
