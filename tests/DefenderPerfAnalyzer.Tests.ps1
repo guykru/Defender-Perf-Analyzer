@@ -36,17 +36,20 @@ Describe 'DefenderPerfAnalyzer' {
         # Simulierte Leistungsindikatoren: kumulative Werte, pro Aufruf eine Sekunde weiter.
         # Die beiden chrome-Instanzen tauschen bei jedem Aufruf ihre Instanznamen (wie Windows beim Umnummerieren).
         function New-PerfSnapshot {
-            param([int]$Call, [switch]$PidNames)
+            # $Hidden: Kerne, die von nicht verfolgbaren (kurzlebigen) Prozessen belegt sind
+            param([int]$Call, [switch]$PidNames, [double]$Hidden = 0)
             $ts = [double]$Call * 1e7
+            $idleName = 'Idle'
             $mk = { param($n, $id, $cores, $ws) [pscustomobject]@{ Name = $n; IDProcess = $id; PercentProcessorTime = [double]$Call * $cores * 1e7
                     Timestamp_Sys100NS = $ts; WorkingSetPrivate = $ws * 1MB; IODataBytesPersec = [double]$Call * 1MB } }
             $a = 'chrome'; $b = 'chrome#1'
             if ($Call % 2) { $a = 'chrome#1'; $b = 'chrome' }
             $def = 'MsMpEng'
-            if ($PidNames) { $def = 'MsMpEng_100'; $a = 'chrome_300'; $b = 'chrome_301' }
+            if ($PidNames) { $def = 'MsMpEng_100'; $a = 'chrome_300'; $b = 'chrome_301'; $idleName = 'Idle_0' }
             @(
                 [pscustomobject]@{ Name = '_Total'; IDProcess = 0; PercentProcessorTime = 0; Timestamp_Sys100NS = $ts; WorkingSetPrivate = 0; IODataBytesPersec = 0 }
-                [pscustomobject]@{ Name = 'Idle'; IDProcess = 0; PercentProcessorTime = $ts; Timestamp_Sys100NS = $ts; WorkingSetPrivate = 0; IODataBytesPersec = 0 }
+                # 4 Kerne (CoresOverride), 1.0 Kerne von den drei Prozessen belegt, der Rest ist Leerlauf
+                [pscustomobject]@{ Name = $idleName; IDProcess = 0; PercentProcessorTime = [double]$Call * (3 - $Hidden) * 1e7; Timestamp_Sys100NS = $ts; WorkingSetPrivate = 0; IODataBytesPersec = 0 }
                 (& $mk $def 100 0.1 300)
                 (& $mk $a 300 0.45 500)
                 (& $mk $b 301 0.45 500)
@@ -166,6 +169,18 @@ Describe 'DefenderPerfAnalyzer' {
             $script:Res.Hints | Should -Match 'VHD/VHDX-Dateien werden gescannt'
             $script:Res.Hints | Should -Match 'FSLogix unter den Top 10'
         }
+        It 'berechnet ohne bekannte Aufnahmedauer keine Werte pro Minute' {
+            $r = Build-Results -Items @([pscustomobject]@{ Worker = 'CTX08'; File = 'k.etl'; SizeMB = 1; Report = (New-TestReport 1); Error = $null }) -Settings $script:Settings -OutputFolder 'x'
+            $s = $r.Summary | Select-Object -First 1
+            $s.Zeitraum_Min       | Should -Be 10              # Schaetzung aus den Einzelscans (07:45 bis 07:55)
+            $s.Zeitraum_Quelle    | Should -Be 'Schaetzung'
+            $s.Scanzeit_s_pro_Min | Should -Be $null
+            $s.Scans_pro_Min      | Should -Be $null
+            $r.MetricName         | Should -Be 'Scanzeit_Total_s'
+            $r.Hints              | Should -Match 'Aufnahmedauer unbekannt'
+            ($script:Res.Summary | Where-Object Worker -eq 'CTX01').Zeitraum_Quelle | Should -Be 'Aufnahme'
+            $script:Res.Hints     | Should -Not -Match 'Aufnahmedauer unbekannt'
+        }
         It 'liest auch die JSON-Form eines Reports (Auswertung auf dem Worker)' {
             $json = New-TestReport 1 | ConvertTo-Json -Depth 12 -Compress
             $r = Build-Results -Items @([pscustomobject]@{ Worker = 'CTX09'; File = 'j.etl'; SizeMB = 1; Report = ($json | ConvertFrom-Json); Error = $null; RecordMinutes = 10 }) -Settings $script:Settings -OutputFolder 'x'
@@ -194,15 +209,15 @@ Describe 'DefenderPerfAnalyzer' {
     Context 'Ressourcenmessung (Remote-ResourceSample)' {
         BeforeAll {
             function Invoke-Sample {
-                param([switch]$PidNames, [int]$FailOnCall = -1)
-                $global:DpaCall = 0; $global:DpaPidNames = [bool]$PidNames; $global:DpaFail = $FailOnCall
+                param([switch]$PidNames, [int]$FailOnCall = -1, [double]$Hidden = 0)
+                $global:DpaCall = 0; $global:DpaPidNames = [bool]$PidNames; $global:DpaFail = $FailOnCall; $global:DpaHidden = $Hidden
                 Mock Start-Sleep { }
                 Mock Get-CimInstance {
                     $global:DpaCall++
                     if ($global:DpaCall -eq $global:DpaFail) { throw 'WMI voruebergehend nicht verfuegbar' }
-                    New-PerfSnapshot -Call $global:DpaCall -PidNames:$global:DpaPidNames
+                    New-PerfSnapshot -Call $global:DpaCall -PidNames:$global:DpaPidNames -Hidden $global:DpaHidden
                 }
-                @(Remote-ResourceSample -Minutes 0.004 -IntervalSec 1 -CatNames $script:CatNames -CatRegex $script:CatRegex -TopN 25 -SnapshotSec 3600)
+                @(Remote-ResourceSample -Minutes 0.004 -IntervalSec 1 -CatNames $script:CatNames -CatRegex $script:CatRegex -TopN 25 -SnapshotSec 3600 -CoresOverride 4)
             }
             function Get-DefenderShare {
                 param($Out)
@@ -229,9 +244,23 @@ Describe 'DefenderPerfAnalyzer' {
         It 'liefert pro Intervall die Auslastung in Prozent der Kapazitaet' {
             $out = Invoke-Sample
             $tick = $out | Where-Object Kind -eq 'Tick' | Select-Object -First 1
-            $cores = [Environment]::ProcessorCount
+            $cores = 4
             [math]::Round($tick.CpuTotalPct * $cores, 1) | Should -Be 100     # 1.0 Kerne belegt
             [math]::Round($tick.C0 * $cores, 1)          | Should -Be 10      # davon Defender 0.1 Kerne
+        }
+        It 'zaehlt CPU-Zeit kurzlebiger Prozesse zur genutzten CPU (Nenner ueber den Idle-Prozess)' {
+            $out = Invoke-Sample -Hidden 1          # 1.0 Kerne sichtbar + 1.0 Kerne nicht zuordenbar
+            Get-DefenderShare $out | Should -Be 5   # 0.1 von 2.0 Kernen (ohne Korrektur waeren es 10 %)
+            $tot = $out | Where-Object Kind -eq 'SnapTot' | Select-Object -Last 1
+            [math]::Round($tot.UnattributedCpu / $tot.TotalCpu * 100, 1) | Should -Be 50
+            $un = $out | Where-Object { $_.Kind -eq 'SnapProc' -and $_.Name -like '(nicht zuordenbar*' } | Select-Object -Last 1
+            $un.Kategorie | Should -Be 'Sonstige'
+            $tick = $out | Where-Object Kind -eq 'Tick' | Select-Object -First 1
+            [math]::Round($tick.CpuTotalPct * 4, 1) | Should -Be 200
+        }
+        It 'weist ohne kurzlebige Prozesse nichts als nicht zuordenbar aus' {
+            $out = Invoke-Sample
+            ($out | Where-Object Kind -eq 'SnapTot' | Select-Object -Last 1).UnattributedCpu | Should -Be 0
         }
     }
 
@@ -313,7 +342,7 @@ Describe 'DefenderPerfAnalyzer' {
                 $text = $Block.ToString()
                 [void]$global:DpaSim.Calls.Add([pscustomobject]@{ Names = @($Sessions | ForEach-Object ComputerName); Text = $text; Args = $ArgList })
                 if ($text -eq $script:StartText) {
-                    foreach ($x in $Sessions) { [pscustomobject]@{ PSComputerName = $x.ComputerName; Ok = ($x.ComputerName -ne 'ctx-nostart'); TempTo = $true; Profil = 'Test'; Meldung = '' } }
+                    foreach ($x in $Sessions) { [pscustomobject]@{ PSComputerName = $x.ComputerName; Ok = ($x.ComputerName -ne 'ctx-nostart'); TempTo = $true; Watchdog = $true; FreeMB = 20000; BaseMB = 0; Profil = 'Test'; Meldung = '' } }
                 }
                 elseif ($text -eq $script:StopText) {
                     if ($global:DpaSim.FailStop) { throw 'Simulierter Fehler beim Stoppen' }
@@ -387,6 +416,19 @@ Describe 'DefenderPerfAnalyzer' {
             $c[0].Args[3] | Should -Match '^\{0\}_\d{4}-\d{2}-\d{2}_\d{4}\.etl$'
             @($sync.Results.Workers).Count | Should -Be 2
             "$script:SimError" | Should -Be ''
+        }
+        It 'richtet beim Start den Zeitabbruch auf dem Worker ein (Dauer plus 30 Minuten)' {
+            $global:DpaSim.Unreachable = @(); $global:DpaSim.FailStop = $false
+            Invoke-Sim -Servers 'ctx01' -Override @{ RecordMinutes = 0.0001 }
+            $st = @($global:DpaSim.Calls | Where-Object { $_.Text -eq $script:StartText })
+            $st.Count | Should -Be 1
+            $st[0].Args[6] | Should -Be 31
+            ($script:SimLog -join "`n") | Should -Match 'Zeitabbruch auf den Workern eingerichtet'
+        }
+        It 'entfernt den Zeitabbruch beim Stoppen und beim Aufraeumen' {
+            $script:StopText    | Should -Match 'Unregister-ScheduledTask'
+            $script:CleanupText | Should -Match 'Unregister-ScheduledTask'
+            $script:StartText   | Should -Match 'Register-ScheduledTask'
         }
         It 'laesst die ETL-Datei liegen, wenn das Loeschen ausgeschaltet ist' {
             $global:DpaSim.Unreachable = @(); $global:DpaSim.FailStop = $false

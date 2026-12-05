@@ -380,7 +380,7 @@ $CoreBlock = {
         foreach ($it in $Items) {
             if ($it.Error -or $null -eq $it.Report) {
                 $summary.Add([pscustomobject][ordered]@{
-                    Worker = $it.Worker; Datei = $it.File; Groesse_MB = $it.SizeMB; Zeitraum_Min = $null; Scans_Total = $null
+                    Worker = $it.Worker; Datei = $it.File; Groesse_MB = $it.SizeMB; Zeitraum_Min = $null; Zeitraum_Quelle = ''; Scans_Total = $null
                     Scanzeit_Total_s = $null; Scans_pro_Min = $null; Scanzeit_s_pro_Min = $null; TopScans_ausgewertet = $null
                     NotSkipped = $null; UserSkipped = $null; Optimization = $null; Top_Pfad = $null; Top_Pfad_s = $null
                     Top_Prozess = $null; Top_Prozess_s = $null; Anteil_Prozent = 0; Fehler = "$($it.Error)"
@@ -421,12 +421,14 @@ $CoreBlock = {
             $scanCount = ($topLevelExts | Measure-Object Count -Sum).Sum
             $starts = @($scans | Where-Object StartTime | ForEach-Object StartTime)
             $ends   = @($scans | Where-Object EndTime   | ForEach-Object EndTime)
-            $minutes = $null
+            # Zeitraum: bekannte Aufnahmedauer, sonst nur eine Schaetzung aus den ausgewerteten Einzelscans.
+            # Die Schaetzung ist eine Untergrenze (nur die laengsten Scans), deshalb gibt es damit keine Werte pro Minute.
+            $minutes = $null; $rateMinutes = $null; $minSource = ''
             if ($starts.Count -and $ends.Count) {
                 $span = (($ends | Measure-Object -Maximum).Maximum - ($starts | Measure-Object -Minimum).Minimum).TotalMinutes
-                if ($span -gt 0) { $minutes = [math]::Round($span, 1) }
+                if ($span -gt 0) { $minutes = [math]::Round($span, 1); $minSource = 'Schaetzung' }
             }
-            if ($it.RecordMinutes) { $minutes = [double]$it.RecordMinutes }   # bei eigener Aufnahme ist die Dauer bekannt
+            if ($it.RecordMinutes) { $minutes = [double]$it.RecordMinutes; $rateMinutes = $minutes; $minSource = 'Aufnahme' }
 
             $skip = @($scans | Group-Object { if ($_.SkipReason) { "$($_.SkipReason)" } else { 'n/a' } })
             $topPath = $paths | Where-Object Level -eq 1 | Sort-Object TotalDuration_ms -Descending | Select-Object -First 1
@@ -437,10 +439,11 @@ $CoreBlock = {
                 Datei                = $it.File
                 Groesse_MB           = $it.SizeMB
                 Zeitraum_Min         = $minutes
+                Zeitraum_Quelle      = $minSource
                 Scans_Total          = $scanCount
                 Scanzeit_Total_s     = $(if ($totalMs) { [math]::Round($totalMs / 1000, 2) } else { $null })
-                Scans_pro_Min        = $(if ($minutes -and $scanCount) { [math]::Round($scanCount / $minutes, 1) } else { $null })
-                Scanzeit_s_pro_Min   = $(if ($minutes -and $totalMs) { [math]::Round($totalMs / 1000 / $minutes, 2) } else { $null })
+                Scans_pro_Min        = $(if ($rateMinutes -and $scanCount) { [math]::Round($scanCount / $rateMinutes, 1) } else { $null })
+                Scanzeit_s_pro_Min   = $(if ($rateMinutes -and $totalMs) { [math]::Round($totalMs / 1000 / $rateMinutes, 2) } else { $null })
                 TopScans_ausgewertet = $scans.Count
                 NotSkipped           = ($skip | Where-Object Name -match '^Not\s*Skipped' | Measure-Object Count -Sum).Sum
                 UserSkipped          = ($skip | Where-Object Name -match 'User'           | Measure-Object Count -Sum).Sum
@@ -532,6 +535,11 @@ $CoreBlock = {
         if ($extAgg.Count -and $extTotal -gt 0) {
             $share = [math]::Round($extAgg[0].Ms / $extTotal * 100, 0)
             if ($share -ge 30) { $h.Add("ℹ Dateiendung '$($extAgg[0].Key)' verursacht $share % der gesamten Scanzeit.") }
+        }
+
+        $noDur = @($Results.Summary | Where-Object { -not $_.Fehler -and $_.Zeitraum_Quelle -ne 'Aufnahme' } | ForEach-Object Worker)
+        if ($noDur.Count) {
+            $h.Add("ℹ Aufnahmedauer unbekannt fuer $($noDur.Count) Worker ($((@($noDur | Select-Object -First 5) -join ', '))$(if ($noDur.Count -gt 5) { ', ...' })). Werte pro Minute werden deshalb nicht berechnet, verglichen wird die Scanzeit total. Das ist nur aussagekraeftig, wenn alle Aufnahmen gleich lang sind. 'Zeitraum Min' ist dort eine Schaetzung (Untergrenze).")
         }
 
         $userSkipped = ($Results.Summary | Measure-Object UserSkipped -Sum).Sum
@@ -706,8 +714,19 @@ $CoreBlock = {
     }
 
     function Remote-Start {
-        param($RemoteDir, $Instance, $CancelExisting, $AllowFallback, $FallbackXml, $HelperText)
+        param($RemoteDir, $Instance, $CancelExisting, $AllowFallback, $FallbackXml, $HelperText, $WatchdogMinutes)
         . ([scriptblock]::Create($HelperText))
+        # Freien Platz vor dem Start pruefen (nicht nur bei "Verbindung testen")
+        $freeMB = $null
+        try {
+            $root = [IO.Path]::GetPathRoot($RemoteDir)
+            $d = Get-PSDrive -Name $root.Substring(0, 1) -ErrorAction Stop
+            $freeMB = [math]::Round([double]$d.Free / 1MB, 0)
+        } catch {}
+        if ($null -ne $freeMB -and $freeMB -lt 1536) {
+            return [pscustomobject]@{ Ok = $false; Profil = '-'; TempTo = $false; FreeMB = $freeMB; BaseMB = 0; Watchdog = $false
+                Meldung = "Zu wenig freier Platz fuer $RemoteDir ($freeMB MB frei, mindestens 1536 MB noetig)" }
+        }
         $null = New-Item -ItemType Directory -Path $RemoteDir -Force
         $prof = $null; try { $prof = Find-MpWprp } catch {}
         $ownWprp = $null
@@ -716,11 +735,13 @@ $CoreBlock = {
             Set-Content -Path $ownWprp -Value $FallbackXml -Encoding UTF8
             $prof = [pscustomobject]@{ Arg = "$ownWprp!DefPerfGui.Verbose"; FileMode = $true; Name = 'Fallback-Profil (eigenes)' }
         }
-        if (-not $prof) { return [pscustomobject]@{ Ok = $false; Profil = '-'; TempTo = $false; Meldung = 'Kein WPR-Profil gefunden' } }
+        if (-not $prof) { return [pscustomobject]@{ Ok = $false; Profil = '-'; TempTo = $false; FreeMB = $freeMB; BaseMB = 0; Watchdog = $false; Meldung = 'Kein WPR-Profil gefunden' } }
         if ($CancelExisting) {
             & wpr.exe -cancel -instancename $Instance 2>&1 | Out-Null
             & wpr.exe -cancel -instancename 'MSFT_MpPerformanceRecording' 2>&1 | Out-Null
         }
+        # Bereits vorhandene Dateien im Ablageordner (z.B. aeltere ETL) zaehlen nicht zur Groesse dieser Aufnahme
+        $baseMB = [math]::Round([double](Get-ChildItem -LiteralPath $RemoteDir -File -Recurse -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1MB, 0)
         $base = @('-start', $prof.Arg)
         if ($prof.FileMode) { $base += '-filemode' }
         $tempTo = $false; $code = 1; $out = ''
@@ -734,10 +755,25 @@ $CoreBlock = {
             $code = $LASTEXITCODE
         }
         if ($code -ne 0 -and $ownWprp) { Remove-Item -LiteralPath $ownWprp -Force -ErrorAction SilentlyContinue }
+        # Zeitabbruch auf dem Worker: geplanter Task (SYSTEM), der die Aufnahme abbricht, falls der Admin-PC
+        # ausfaellt oder die Verbindung abreisst. Remote-Stop und Remote-Cleanup entfernen den Task wieder.
+        $watchdog = $false
+        if ($code -eq 0 -and [double]$WatchdogMinutes -gt 0) {
+            try {
+                $act = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\wpr.exe') -Argument ('-cancel -instancename ' + $Instance)
+                $trg = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes([double]$WatchdogMinutes)
+                $prin = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+                $null = Register-ScheduledTask -TaskName ('DefPerfWatchdog_' + $Instance) -Action $act -Trigger $trg -Principal $prin -Force -ErrorAction Stop
+                $watchdog = $true
+            } catch {}
+        }
         [pscustomobject]@{
             Ok      = ($code -eq 0)
             Profil  = $prof.Name
             TempTo  = $tempTo
+            FreeMB  = $freeMB
+            BaseMB  = $baseMB
+            Watchdog = $watchdog
             Meldung = $(if ($code -eq 0) { 'Aufnahme laeuft' } else { ("wpr Exitcode {0}: {1}" -f $code, $out.Trim()) })
         }
     }
@@ -746,6 +782,8 @@ $CoreBlock = {
         param($RemoteDir, $Instance, $Stamp)
         $name = '{0}_{1}.etl' -f $env:COMPUTERNAME, $Stamp
         $etl = Join-Path $RemoteDir $name
+        # Zeitabbruch zuerst entfernen, damit er nicht waehrend des Speicherns ausloest
+        try { Unregister-ScheduledTask -TaskName ('DefPerfWatchdog_' + $Instance) -Confirm:$false -ErrorAction Stop } catch {}
         $out = & wpr.exe -stop $etl -instancename $Instance 2>&1 | Out-String
         $code = $LASTEXITCODE
         $exists = Test-Path -LiteralPath $etl
@@ -780,6 +818,7 @@ $CoreBlock = {
         # $EtlPattern: z.B. '{0}_2026-11-30_0900.etl' ({0} = Computername) oder '*.etl'; leer = keine ETL loeschen
         param($RemoteDir, $Instance, $Cancel, $EtlPattern)
         $msg = New-Object System.Collections.Generic.List[string]
+        try { Unregister-ScheduledTask -TaskName ('DefPerfWatchdog_' + $Instance) -Confirm:$false -ErrorAction Stop } catch {}
         if ($Cancel) {
             & wpr.exe -cancel -instancename $Instance 2>&1 | Out-Null
             if ($LASTEXITCODE -eq 0) { $msg.Add('Aufnahme abgebrochen') }
@@ -964,15 +1003,29 @@ $CoreBlock = {
             # 1) Start (auf allen Servern gleichzeitig)
             $sync.ProgressText = 'Starte Aufnahmen...'
             foreach ($sx in $sessions) { $state[$sx.ComputerName] = 'recording' }
+            # Zeitabbruch auf dem Worker: geplante Dauer plus 30 Minuten Reserve fuer Stoppen und Verbindungsaufbau
+            $watchdogMinutes = [int][math]::Ceiling($minutes + 30)
             $startRes = Invoke-OnSessions -All -Sessions $sessions -Block ${function:Remote-Start} -Settings $S -ArgList @(
-                $S.RemoteFolder, $S.Instance, [bool]$S.CancelExisting, [bool]$S.FallbackProfile, (Get-FallbackWprpXml), (Get-HelperText))
+                $S.RemoteFolder, $S.Instance, [bool]$S.CancelExisting, [bool]$S.FallbackProfile, (Get-FallbackWprpXml), (Get-HelperText), $watchdogMinutes)
             $active = New-Object System.Collections.Generic.List[string]
-            $noTempTo = 0
+            $noTempTo = 0; $noWatchdog = 0
+            $limit = [double]$S.MaxEtlMB
+            $limits = @{}; $baseMB = @{}
             foreach ($r in $startRes) {
                 $cn = $r.PSComputerName
                 if ($r.Ok) {
                     $active.Add($cn)
                     if (-not $r.TempTo) { $noTempTo++ }
+                    if (-not $r.Watchdog) { $noWatchdog++ }
+                    # Groessenlimit pro Worker: Einstellung, hoechstens aber die Haelfte des freien Platzes abzueglich 1 GB Reserve
+                    # (beim Speichern liegen Trace-Dateien und fertige ETL kurz nebeneinander)
+                    $lim = $limit
+                    if ($null -ne $r.FreeMB) {
+                        $byFree = [math]::Floor(([double]$r.FreeMB - 1024) / 2)
+                        if ($lim -le 0 -or $byFree -lt $lim) { $lim = $byFree }
+                    }
+                    $limits[$cn] = $lim
+                    $baseMB[$cn] = [double]$r.BaseMB
                     Set-ServerStatus $cn @{ Status = 'Aufnahme laeuft'; Profil = $r.Profil; Meldung = $r.Meldung }
                 }
                 else {
@@ -984,34 +1037,38 @@ $CoreBlock = {
             if ($active.Count -eq 0) { Write-Log 'Auf keinem Server konnte die Aufnahme gestartet werden.' 'ERROR'; return }
             Write-Log "Aufnahme laeuft auf $($active.Count) Server(n)."
             if ($noTempTo) { Write-Log "Auf $noTempTo Server(n) liess sich der Ablageort der temporaeren Trace-Dateien nicht setzen (-recordtempto). Dort ist keine Groessenueberwachung moeglich." 'WARN' }
+            if ($noWatchdog) { Write-Log "Auf $noWatchdog Server(n) liess sich der Zeitabbruch (geplanter Task) nicht einrichten. Faellt der Admin-PC aus, laeuft die Aufnahme dort weiter." 'WARN' }
+            else { Write-Log "Zeitabbruch auf den Workern eingerichtet: Aufnahme endet dort spaetestens nach $watchdogMinutes Minuten von selbst." }
 
             # 2) Warten, dabei alle 30 s die Groesse der Trace-Dateien pruefen
             $start = Get-Date
             $end = $start.AddMinutes($minutes)
-            $limit = [double]$S.MaxEtlMB
             $nextCheck = $start.AddSeconds(30)
             while ((Get-Date) -lt $end) {
                 if ($sync.Cancel -or $sync.StopNow) { break }
                 $left = $end - (Get-Date)
                 $sync.Progress = [math]::Min(100, [math]::Round(((Get-Date) - $start).TotalSeconds / ($minutes * 60) * 100, 0))
                 $sync.ProgressText = ('Aufnahme laeuft – noch {0:hh\:mm\:ss}' -f $left)
-                if ($limit -gt 0 -and $active.Count -and (Get-Date) -ge $nextCheck) {
+                if ($active.Count -and (Get-Date) -ge $nextCheck) {
                     $nextCheck = (Get-Date).AddSeconds(30)
                     $ss = @(Get-PSSession | Where-Object { $_.State -eq 'Opened' -and $active.Contains($_.ComputerName) })
                     if ($ss.Count) {
                         $sizes = @(Invoke-Command -Session $ss -ScriptBlock ${function:Remote-Size} -ArgumentList $S.RemoteFolder -ThrottleLimit $ss.Count -ErrorAction SilentlyContinue)
                         $over = New-Object System.Collections.Generic.List[string]
                         foreach ($z in $sizes) {
-                            Set-ServerStatus $z.PSComputerName @{ ETL_MB = $z.MB }
-                            if ([double]$z.MB -gt $limit) { $over.Add($z.PSComputerName) }
+                            $mb = [math]::Max(0, [double]$z.MB - [double]$baseMB[$z.PSComputerName])   # ohne Dateien, die schon vor dem Start da waren
+                            Set-ServerStatus $z.PSComputerName @{ ETL_MB = $mb }
+                            $lim = [double]$limits[$z.PSComputerName]
+                            if ($lim -gt 0 -and $mb -gt $lim) { $over.Add($z.PSComputerName) }
                         }
                         if ($over.Count) {
                             $os = @($ss | Where-Object { $over.Contains($_.ComputerName) })
                             $null = Invoke-Command -Session $os -ScriptBlock ${function:Remote-Cleanup} -ArgumentList $S.RemoteFolder, $S.Instance, $true, $null -ThrottleLimit $os.Count -ErrorAction SilentlyContinue
                             foreach ($c in $over) {
                                 $state[$c] = 'clean'; [void]$active.Remove($c)
-                                Set-ServerStatus $c @{ Status = 'Abgebrochen (Groessenlimit)'; Meldung = "Trace groesser als $limit MB" }
-                                Write-Log "$c : Aufnahme abgebrochen, Trace groesser als $limit MB (Einstellung 'Max. ETL-Groesse')" 'WARN'
+                                $lim = [double]$limits[$c]
+                                Set-ServerStatus $c @{ Status = 'Abgebrochen (Groessenlimit)'; Meldung = "Trace groesser als $lim MB" }
+                                Write-Log "$c : Aufnahme abgebrochen, Trace groesser als $lim MB (Einstellung 'Max. ETL-Groesse' bzw. freier Platz auf dem Worker)" 'WARN'
                             }
                         }
                     }
@@ -1019,6 +1076,11 @@ $CoreBlock = {
                 Start-Sleep -Milliseconds 500
             }
             $actualMinutes = [math]::Round(((Get-Date) - $start).TotalMinutes, 1)
+            # Aufnahmedauer neben den ETL-Dateien ablegen: eine spaetere Auswertung des Ordners kennt sie sonst nicht
+            try {
+                [pscustomobject]@{ Stamp = $stamp; Minutes = $actualMinutes } | ConvertTo-Json |
+                    Set-Content -Path (Join-Path $runFolder 'Aufnahme.json') -Encoding UTF8
+            } catch {}
 
             # 3) Abbruch? (Aufraeumen erfolgt im finally)
             if ($sync.Cancel) {
@@ -1178,11 +1240,23 @@ $CoreBlock = {
         Write-Log "Auswertung von $($files.Count) ETL-Datei(en) gestartet"
         $items = New-Object System.Collections.Generic.List[object]
         $used = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        $durByDir = @{}   # Aufnahmedauer aus Aufnahme.json (liegt bei Aufnahmen dieses Tools neben den ETL-Dateien)
         $i = 0
         foreach ($f in $files) {
             $i++
             if ($sync.Cancel) { Write-Log 'Auswertung abgebrochen.' 'WARN'; break }
             $fi = Get-Item -LiteralPath $f
+            $dir = $fi.DirectoryName
+            if (-not $durByDir.ContainsKey($dir)) {
+                $durByDir[$dir] = $null
+                $meta = Join-Path $dir 'Aufnahme.json'
+                if (Test-Path -LiteralPath $meta) {
+                    try {
+                        $m = [double](Get-Content -LiteralPath $meta -Raw -Encoding UTF8 | ConvertFrom-Json).Minutes
+                        if ($m -gt 0) { $durByDir[$dir] = $m; Write-Log "Aufnahmedauer aus Aufnahme.json: $m Minuten ($dir)" }
+                    } catch {}
+                }
+            }
             $base = $fi.BaseName
             $w = if ($base -match $S.WorkerRegex -and $Matches['Worker']) { $Matches['Worker'] } else { $base }
             $label = Get-UniqueLabel -Label $w.ToUpper() -Used $used
@@ -1191,7 +1265,7 @@ $CoreBlock = {
             $report = $null; $err = $null
             try { $report = Get-ReportLocal -Path $fi.FullName -Settings $S; Write-Log "$label ausgewertet ($($fi.Name))" }
             catch { $err = ($_.Exception.Message -split "`n")[0]; Write-Log "$label : $err" 'ERROR' }
-            $items.Add([pscustomobject]@{ Worker = $label; File = $fi.Name; SizeMB = [math]::Round($fi.Length / 1MB, 1); Report = $report; Error = $err })
+            $items.Add([pscustomobject]@{ Worker = $label; File = $fi.Name; SizeMB = [math]::Round($fi.Length / 1MB, 1); Report = $report; Error = $err; RecordMinutes = $durByDir[$dir] })
         }
         $sync.Progress = 100
         $sync.ProgressText = ''
@@ -1680,8 +1754,13 @@ $CoreBlock = {
         # Laeuft auf dem Worker: misst periodisch CPU, RAM (privater Working Set) und I/O aller Prozesse
         # (sprachunabhaengig ueber Win32_PerfRawData_PerfProc_Process) und liefert flache Objekte:
         # Tick (pro Intervall), SnapProc/SnapCat/SnapTot (kumulierte Zwischenstaende)
-        param([double]$Minutes, [int]$IntervalSec, [string[]]$CatNames, [string[]]$CatRegex, [int]$TopN, [int]$SnapshotSec)
+        # $CoresOverride: nur fuer Tests
+        param([double]$Minutes, [int]$IntervalSec, [string[]]$CatNames, [string[]]$CatRegex, [int]$TopN, [int]$SnapshotSec, [int]$CoresOverride = 0)
         $cores = [Environment]::ProcessorCount
+        if ($CoresOverride -gt 0) { $cores = $CoresOverride }
+        # Genutzte CPU = Kapazitaet minus Leerlauf (Idle-Prozess). Was davon keinem Prozess zugeordnet werden kann
+        # (Prozesse, die zwischen zwei Messpunkten starten oder enden), wird unter diesem Namen in "Sonstige" gefuehrt.
+        $unName = '(nicht zuordenbar: kurzlebige Prozesse)'
         $myPid = $PID
         $allCats = @($CatNames) + 'Sonstige'
         $catCache = @{}
@@ -1696,7 +1775,7 @@ $CoreBlock = {
         $agg = @{}
         $catAgg = @{}
         foreach ($c in $allCats) { $catAgg[$c] = @{ Cpu = 0.0; Io = 0.0; WsSum = 0.0 } }
-        $tot = @{ Cpu = 0.0; Io = 0.0; WsSum = 0.0; Own = 0.0; Elapsed = 0.0; Samples = 0 }
+        $tot = @{ Cpu = 0.0; Io = 0.0; WsSum = 0.0; Own = 0.0; Unattr = 0.0; Elapsed = 0.0; Samples = 0 }
 
         function Emit-Snapshot {
             param([bool]$Final, [int]$No)
@@ -1715,12 +1794,12 @@ $CoreBlock = {
             }
             [pscustomobject]@{
                 Kind = 'SnapTot'; Snap = $No; Final = $Final; Cores = $cores; Samples = $tot.Samples; Elapsed100ns = $tot.Elapsed
-                TotalCpu = $tot.Cpu; TotalIo = $tot.Io; TotalWsAvg = $tot.WsSum / $div; OwnCpu = $tot.Own; ProcessCount = $agg.Count
+                TotalCpu = $tot.Cpu; TotalIo = $tot.Io; TotalWsAvg = $tot.WsSum / $div; OwnCpu = $tot.Own; UnattributedCpu = $tot.Unattr; ProcessCount = $agg.Count
             }
         }
 
         $props = 'Name', 'IDProcess', 'PercentProcessorTime', 'Timestamp_Sys100NS', 'WorkingSetPrivate', 'IODataBytesPersec'
-        $prev = $null; $prevTs = $null; $failures = 0
+        $prev = $null; $prevTs = $null; $prevIdle = $null; $failures = 0
         $end = (Get-Date).AddMinutes($Minutes)
         $lastSnap = Get-Date
         $snapNo = 0
@@ -1737,18 +1816,21 @@ $CoreBlock = {
                 continue
             }
             $cur = @{}
-            $totalTs = $null
+            $totalTs = $null; $idleNow = $null
             foreach ($r in $raw) {
                 if ($r.Name -eq '_Total') { $totalTs = [double]$r.Timestamp_Sys100NS; continue }
                 $procId = [int]$r.IDProcess
-                if ($procId -eq 0) { continue }   # Idle
+                if ($procId -eq 0) {   # Idle (bei ProcessNameFormat = 2: Idle_0)
+                    if ($r.Name -match '^Idle(_0)?$') { $idleNow = [double]$r.PercentProcessorTime }
+                    continue
+                }
                 # Schluessel ist nur die Prozess-ID: die Instanznamen (chrome#3) werden von Windows laufend umnummeriert
                 $cur[$procId] = $r
             }
             if ($prev -and $totalTs -and $prevTs -and ($totalTs - $prevTs) -gt 0) {
                 $el = $totalTs - $prevTs
                 $tickCats = New-Object double[] ($allCats.Count)
-                $tickTotal = 0.0
+                $tickTotal = 0.0; $tickOwn = 0.0
                 $nameCpu = @{}; $nameInst = @{}
                 foreach ($k in $cur.Keys) {
                     $r = $cur[$k]; $p = $prev[$k]
@@ -1759,7 +1841,7 @@ $CoreBlock = {
                         if ($dc -lt 0) { $dc = 0.0 }
                         if ($di -lt 0) { $di = 0.0 }
                     }
-                    if ([int]$r.IDProcess -eq $myPid) { $tot.Own += $dc; continue }   # Messprozess selbst nicht mitzaehlen
+                    if ([int]$r.IDProcess -eq $myPid) { $tot.Own += $dc; $tickOwn += $dc; continue }   # Messprozess selbst nicht mitzaehlen
                     $name = $r.Name -replace '#\d+$', ''
                     $pidSuffix = "_$($r.IDProcess)"   # Format "name_PID" (ProcessNameFormat = 2)
                     if ($name.EndsWith($pidSuffix)) { $name = $name.Substring(0, $name.Length - $pidSuffix.Length) }
@@ -1775,6 +1857,23 @@ $CoreBlock = {
                     $nameCpu[$name] = [double]$nameCpu[$name] + $dc
                     $nameInst[$name] = [int]$nameInst[$name] + 1
                 }
+                # Nicht zuordenbare CPU-Zeit: genutzte CPU laut Idle-Prozess minus Summe der verfolgten Prozesse
+                if ($null -ne $idleNow -and $null -ne $prevIdle) {
+                    $idleDelta = $idleNow - $prevIdle
+                    if ($idleDelta -lt 0) { $idleDelta = 0.0 }
+                    $un = ($el * $cores) - $idleDelta - $tickTotal - $tickOwn
+                    if ($un -gt ($el * $cores * 0.0005)) {   # unter 0.05 % der Kapazitaet: Messrauschen
+                        $ci = $allCats.Count - 1   # Sonstige
+                        $tickCats[$ci] += $un
+                        $tickTotal += $un
+                        $catAgg[$allCats[$ci]].Cpu += $un
+                        $tot.Cpu += $un; $tot.Unattr += $un
+                        if (-not $agg.ContainsKey($unName)) { $agg[$unName] = @{ Cat = $allCats[$ci]; Cpu = 0.0; Io = 0.0; WsSum = 0.0; MaxPct = 0.0; MaxInst = 0 } }
+                        $agg[$unName].Cpu += $un
+                        $nameCpu[$unName] = $un
+                        $nameInst[$unName] = 0
+                    }
+                }
                 foreach ($n in $nameCpu.Keys) {
                     $a = $agg[$n]
                     $pct = $nameCpu[$n] / ($el * $cores) * 100
@@ -1787,7 +1886,7 @@ $CoreBlock = {
                 for ($i = 0; $i -lt $allCats.Count; $i++) { $o["C$i"] = $tickCats[$i] / ($el * $cores) * 100 }
                 [pscustomobject]$o
             }
-            $prev = $cur; $prevTs = $totalTs
+            $prev = $cur; $prevTs = $totalTs; $prevIdle = $idleNow
             if ($tot.Samples -gt 0 -and ((Get-Date) - $lastSnap).TotalSeconds -ge $SnapshotSec) {
                 Emit-Snapshot -Final $false -No $snapNo
                 $snapNo++
@@ -1841,7 +1940,7 @@ $CoreBlock = {
                     CPU_Defender_Prozent = $null; CPU_Defender_Max_Prozent = $null; CPU_Defender_P95_Prozent = $null; Defender_Kerne = $null
                     Defender_Anteil_CPU_Prozent = $null; Verhaeltnis_Defender_zu_Rest = $null; RAM_Defender_MB = $null; Defender_Anteil_RAM_Prozent = $null
                     IO_Defender_MBs = $null; Defender_Anteil_IO_Prozent = $null; Rang_Defender = $null; Top_Prozess = $null; Top_Prozess_CPU_Prozent = $null
-                    Messaufwand_CPU_Prozent = $null; Anteil_Prozent = 0; Bewertung = 'Fehler'; Fehler = $msg })
+                    Messaufwand_CPU_Prozent = $null; CPU_nicht_zuordenbar_Prozent = $null; Anteil_Prozent = 0; Bewertung = 'Fehler'; Fehler = $msg })
                 continue
             }
             $workers.Add($label)
@@ -1904,7 +2003,7 @@ $CoreBlock = {
             $restCpu = $totCpu - $defCpu
             $share = if ($totCpu) { $defCpu / $totCpu * 100 } else { 0 }
             $ratio = if ($defCpu -gt 0) { '1 : {0:N1}' -f ($restCpu / $defCpu) } else { '-' }
-            $top = $sortedProcs | Select-Object -First 1
+            $top = $sortedProcs | Where-Object { $_.Name -notlike '(nicht zuordenbar*' } | Select-Object -First 1
             $summary.Add([pscustomobject][ordered]@{
                 Worker                      = $label
                 Kerne                       = $cores
@@ -1925,6 +2024,7 @@ $CoreBlock = {
                 Top_Prozess                 = $top.Name
                 Top_Prozess_CPU_Prozent     = & $r2 ($top.Cpu / $cap * 100)
                 Messaufwand_CPU_Prozent     = & $r2 ([double]$t.OwnCpu / $cap * 100)
+                CPU_nicht_zuordenbar_Prozent = & $r2 ([double]$t.UnattributedCpu / $cap * 100)
                 Anteil_Prozent              = [math]::Min(100, (& $r1 $share))
                 Bewertung                   = $(if ($share -ge $warnAt) { 'Warnung' } else { 'OK' })
                 Fehler                      = $null
@@ -1989,7 +2089,7 @@ $CoreBlock = {
         $h.Add('Hinweise zur Messung:')
         $h.Add('• "Anteil" = Anteil an der tatsaechlich genutzten CPU (ohne Leerlauf). "CPU %" = Anteil an der Gesamtkapazitaet aller Kerne.')
         $h.Add('• Ein Teil der Scanarbeit des Defender-Filtertreibers wird im Kontext des aufrufenden Prozesses bzw. des Systems verbucht. Die Werte fuer Defender sind daher eine Untergrenze.')
-        $h.Add('• Prozesse, die zwischen zwei Messpunkten starten und enden, fehlen; neue Prozesse zaehlen ab ihrem zweiten Messpunkt.')
+        $h.Add('• Genutzte CPU = Kapazitaet minus Leerlauf. CPU-Zeit von Prozessen, die zwischen zwei Messpunkten starten oder enden, laesst sich keinem Prozess zuordnen. Sie steht als "(nicht zuordenbar: kurzlebige Prozesse)" in der Kategorie Sonstige und zaehlt zur genutzten CPU (Spalte "CPU nicht zuordenbar Prozent").')
         $h.Add('• Der Messprozess selbst (wsmprovhost) ist herausgerechnet, siehe "Messaufwand". Die WMI-Abfrage der Messung laeuft aber in WmiPrvSE und ist dort (Kategorie Windows) enthalten.')
         $h.Add('• "Kerne" = logische Prozessoren (mit Hyper-Threading doppelt so viele wie physische Kerne).')
         return ($h -join [Environment]::NewLine)
