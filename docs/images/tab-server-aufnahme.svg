@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<rect x="0" y="0" width="1200" height="720" rx="8" fill="#f3f4f6" stroke="#9ca3af" stroke-width="1"/>
+<rect x="0" y="0" width="1200" height="32" rx="8" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="0" y="16" width="1200" height="16" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="14" y="21" font-size="12" fill="#111827" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender Performance Analyzer – Citrix Worker</text>
+<line x1="1082" y1="16" x2="1094" y2="16" stroke="#374151"/>
+<rect x="1122" y="10" width="11" height="11" rx="0" fill="none" stroke="#374151" stroke-width="1"/>
+<path d="M1162,10 l11,11 M1173,10 l-11,11" stroke="#374151"/>
+<rect x="0" y="32" width="1200" height="58" rx="0" fill="#1F3864" stroke="none" stroke-width="1"/>
+<text x="16" y="58" font-size="18" fill="#ffffff" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender Performance Analyzer</text>
+<text x="16" y="78" font-size="12" fill="#C9D3E6" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Aufnahme und Vergleich der Defender-Scanlast auf Citrix-Workern</text>
+<rect x="10" y="98" width="149" height="28" rx="0" fill="#ffffff" stroke="#c3c8d0" stroke-width="1"/>
+<rect x="11" y="124" width="147" height="4" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="84.5" y="117" font-size="12" fill="#111827" font-weight="600" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Server &amp; Aufnahme</text>
+<rect x="161" y="101" width="102" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="212.0" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ergebnisse</text>
+<rect x="265" y="101" width="231" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="380.5" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Ressourcen: Defender vs. Rest</text>
+<rect x="498" y="101" width="149" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="572.5" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender-Features</text>
+<rect x="649" y="101" width="122" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="710.0" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">DLP (Purview)</text>
+<rect x="773" y="101" width="122" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="834.0" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Einstellungen</text>
+<rect x="897" y="101" width="95" height="25" rx="0" fill="#e5e7eb" stroke="#d0d5dd" stroke-width="1"/>
+<text x="944.5" y="118" font-size="12" fill="#374151" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Protokoll</text>
+<rect x="10" y="126" width="1180" height="552" rx="0" fill="#ffffff" stroke="#c3c8d0" stroke-width="1"/>
+<rect x="11" y="124" width="1178" height="3" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="0" y="688" width="1200" height="32" rx="0" fill="#E5E7EB" stroke="none" stroke-width="1"/>
+<text x="12" y="709" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Aufnahme laeuft auf 5 von 6 Servern – noch 6 Minuten</text>
+<text x="938" y="709" font-size="12" fill="#111827" font-weight="600" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">4 / 10 min</text>
+<rect x="950" y="697" width="238" height="14" rx="0" fill="#e6e6e6" stroke="#bcbcbc" stroke-width="1"/>
+<rect x="950" y="697" width="95.2" height="14" rx="0" fill="#06b025" stroke="none" stroke-width="1"/>
+<text x="1184" y="676" font-size="11" fill="#9ca3af" font-weight="400" text-anchor="end" font-family="Segoe UI, Helvetica, Arial, sans-serif">Schematische Darstellung · Beispieldaten</text>
+<rect x="22" y="144" width="300" height="432" rx="3" fill="none" stroke="#d0d5dd" stroke-width="1"/>
+<rect x="30" y="136" width="259" height="16" rx="0" fill="#f3f4f6" stroke="none" stroke-width="1"/>
+<text x="35" y="148" font-size="12" fill="#1f2937" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Server (einer pro Zeile, # = Kommentar)</text>
+<rect x="32" y="156" width="280" height="374" rx="2" fill="#fff" stroke="#c3c8d0" stroke-width="1"/>
+<text x="40" y="174" font-size="12" fill="#6b7280" font-weight="400" text-anchor="start" font-family="Consolas, Menlo, monospace"># Testgruppe Logon-Spitze</text>
+<text x="40" y="192" font-size="12" fill="#111827" font-weight="400" text-anchor="start" font-family="Consolas, Menlo, monospace">CTX-W001.contoso.local</text>
+<text x="40" y="210" font-size="12" fill="#111827" font-weight="400" text-anchor="start" font-family="Consolas, Menlo, monospace">CTX-W002.contoso.local</text>
+<text x="40" y="228" font-size="12" fill="#111827" font-weight="400" text-anchor="start" font-family="Consolas, Menlo, monospace">CTX-W003.contoso.local</text>
+<text x="40" y="246" font-size="12" fill="#111827" font-weight="400" text-anchor="start" font-family="Consolas, Menlo, monospace">CTX-W004.contoso.local</text>
+<text x="40" y="264" font-size="12" fill="#111827" font-weight="400" text-anchor="start" font-family="Consolas, Menlo, monospace">CTX-W005.contoso.local</text>
+<text x="40" y="282" font-size="12" fill="#111827" font-weight="400" text-anchor="start" font-family="Consolas, Menlo, monospace">CTX-W006.contoso.local</text>
+<rect x="32" y="540" width="88" height="26" rx="3" fill="#fdfdfd" stroke="#c3c8d0" stroke-width="1"/>
+<text x="76.0" y="557" font-size="12" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Aus Datei...</text>
+<rect x="128" y="540" width="118" height="26" rx="3" fill="#fdfdfd" stroke="#c3c8d0" stroke-width="1"/>
+<text x="187.0" y="557" font-size="12" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Verbindung testen</text>
+<rect x="332" y="144" width="846" height="432" rx="3" fill="none" stroke="#d0d5dd" stroke-width="1"/>
+<rect x="340" y="136" width="118" height="16" rx="0" fill="#f3f4f6" stroke="none" stroke-width="1"/>
+<text x="345" y="148" font-size="12" fill="#1f2937" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Status pro Server</text>
+<rect x="342" y="156" width="826" height="168" rx="0" fill="#fff" stroke="#d0d5dd" stroke-width="1"/>
+<rect x="342" y="156" width="826" height="24" rx="0" fill="#eef1f5" stroke="#d0d5dd" stroke-width="1"/>
+<text x="348" y="172" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Server</text>
+<line x1="518" y1="156" x2="518" y2="324" stroke="#e5e7eb"/>
+<text x="524" y="172" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Worker</text>
+<line x1="596" y1="156" x2="596" y2="324" stroke="#e5e7eb"/>
+<text x="602" y="172" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Status</text>
+<line x1="726" y1="156" x2="726" y2="324" stroke="#e5e7eb"/>
+<text x="732" y="172" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Plattform</text>
+<line x1="826" y1="156" x2="826" y2="324" stroke="#e5e7eb"/>
+<text x="832" y="172" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Profil</text>
+<line x1="942" y1="156" x2="942" y2="324" stroke="#e5e7eb"/>
+<text x="948" y="172" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">ETL_MB</text>
+<line x1="1002" y1="156" x2="1002" y2="324" stroke="#e5e7eb"/>
+<text x="1008" y="172" font-size="11.5" fill="#111827" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Meldung</text>
+<line x1="1168" y1="156" x2="1168" y2="324" stroke="#e5e7eb"/>
+<rect x="342.5" y="180" width="825" height="24" rx="0" fill="#fff" stroke="none" stroke-width="1"/>
+<line x1="342" y1="180" x2="1168" y2="180" stroke="#e5e7eb"/>
+<text x="348" y="196" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W001.contoso.local</text>
+<text x="524" y="196" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W001</text>
+<text x="602" y="196" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Aufnahme laeuft</text>
+<text x="732" y="196" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">4.18.25010.11</text>
+<text x="832" y="196" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender (WPR)</text>
+<text x="948" y="196" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif"></text>
+<text x="1008" y="196" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Frei D: 38 GB</text>
+<rect x="342.5" y="204" width="825" height="24" rx="0" fill="#f8fafc" stroke="none" stroke-width="1"/>
+<line x1="342" y1="204" x2="1168" y2="204" stroke="#e5e7eb"/>
+<text x="348" y="220" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W002.contoso.local</text>
+<text x="524" y="220" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W002</text>
+<text x="602" y="220" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Aufnahme laeuft</text>
+<text x="732" y="220" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">4.18.25010.11</text>
+<text x="832" y="220" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender (WPR)</text>
+<text x="948" y="220" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif"></text>
+<text x="1008" y="220" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Frei D: 41 GB</text>
+<rect x="342.5" y="228" width="825" height="24" rx="0" fill="#fff" stroke="none" stroke-width="1"/>
+<line x1="342" y1="228" x2="1168" y2="228" stroke="#e5e7eb"/>
+<text x="348" y="244" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W003.contoso.local</text>
+<text x="524" y="244" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W003</text>
+<text x="602" y="244" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Aufnahme laeuft</text>
+<text x="732" y="244" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">4.18.25010.11</text>
+<text x="832" y="244" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender (WPR)</text>
+<text x="948" y="244" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif"></text>
+<text x="1008" y="244" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Frei D: 36 GB</text>
+<rect x="342.5" y="252" width="825" height="24" rx="0" fill="#f8fafc" stroke="none" stroke-width="1"/>
+<line x1="342" y1="252" x2="1168" y2="252" stroke="#e5e7eb"/>
+<text x="348" y="268" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W004.contoso.local</text>
+<text x="524" y="268" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W004</text>
+<text x="602" y="268" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Aufnahme laeuft</text>
+<text x="732" y="268" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">4.18.25010.11</text>
+<text x="832" y="268" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender (WPR)</text>
+<text x="948" y="268" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif"></text>
+<text x="1008" y="268" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Frei D: 40 GB</text>
+<rect x="342.5" y="276" width="825" height="24" rx="0" fill="#fff" stroke="none" stroke-width="1"/>
+<line x1="342" y1="276" x2="1168" y2="276" stroke="#e5e7eb"/>
+<text x="348" y="292" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W005.contoso.local</text>
+<text x="524" y="292" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W005</text>
+<text x="602" y="292" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Aufnahme laeuft</text>
+<text x="732" y="292" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">4.18.25010.11</text>
+<text x="832" y="292" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Defender (WPR)</text>
+<text x="948" y="292" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif"></text>
+<text x="1008" y="292" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Frei D: 39 GB</text>
+<rect x="342.5" y="300" width="825" height="24" rx="0" fill="#f8fafc" stroke="none" stroke-width="1"/>
+<line x1="342" y1="300" x2="1168" y2="300" stroke="#e5e7eb"/>
+<text x="348" y="316" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W006.contoso.local</text>
+<text x="524" y="316" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">CTX-W006</text>
+<text x="602" y="316" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Keine Verbindung</text>
+<text x="732" y="316" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif"></text>
+<text x="832" y="316" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif"></text>
+<text x="948" y="316" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif"></text>
+<text x="1008" y="316" font-size="11.5" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">WinRM: Zugriff verweigert</text>
+<line x1="518" y1="156" x2="518" y2="324" stroke="#e5e7eb"/>
+<line x1="596" y1="156" x2="596" y2="324" stroke="#e5e7eb"/>
+<line x1="726" y1="156" x2="726" y2="324" stroke="#e5e7eb"/>
+<line x1="826" y1="156" x2="826" y2="324" stroke="#e5e7eb"/>
+<line x1="942" y1="156" x2="942" y2="324" stroke="#e5e7eb"/>
+<line x1="1002" y1="156" x2="1002" y2="324" stroke="#e5e7eb"/>
+<line x1="1168" y1="156" x2="1168" y2="324" stroke="#e5e7eb"/>
+<rect x="22" y="594" width="1156" height="54" rx="3" fill="none" stroke="#d0d5dd" stroke-width="1"/>
+<rect x="30" y="586" width="144" height="16" rx="0" fill="#f3f4f6" stroke="none" stroke-width="1"/>
+<text x="35" y="598" font-size="12" fill="#1f2937" font-weight="600" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Aufnahme / Auswertung</text>
+<text x="34" y="621" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">Dauer (Minuten):</text>
+<rect x="132" y="604" width="50" height="24" rx="2" fill="#fff" stroke="#c3c8d0" stroke-width="1"/>
+<text x="138" y="620" font-size="12" fill="#1f2937" font-weight="400" text-anchor="start" font-family="Segoe UI, Helvetica, Arial, sans-serif">10</text>
+<rect x="194" y="603" width="130" height="26" rx="3" fill="#fdfdfd" stroke="#c3c8d0" stroke-width="1"/>
+<text x="259.0" y="620" font-size="12" fill="#111827" font-weight="600" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">▶  Aufnahme starten</text>
+<rect x="332" y="603" width="183" height="26" rx="3" fill="#fdfdfd" stroke="#c3c8d0" stroke-width="1"/>
+<text x="423.5" y="620" font-size="12" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">■  Jetzt beenden &amp; auswerten</text>
+<rect x="523" y="603" width="88" height="26" rx="3" fill="#fdfdfd" stroke="#c3c8d0" stroke-width="1"/>
+<text x="567.0" y="620" font-size="12" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">×  Abbrechen</text>
+<line x1="621" y1="604" x2="621" y2="628" stroke="#D0D5DD"/>
+<rect x="629" y="603" width="153" height="26" rx="3" fill="#fdfdfd" stroke="#c3c8d0" stroke-width="1"/>
+<text x="705.5" y="620" font-size="12" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">ETL-Ordner auswerten...</text>
+<rect x="790" y="603" width="159" height="26" rx="3" fill="#fdfdfd" stroke="#c3c8d0" stroke-width="1"/>
+<text x="869.5" y="620" font-size="12" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">ETL-Dateien auswerten...</text>
+<line x1="959" y1="604" x2="959" y2="628" stroke="#D0D5DD"/>
+<rect x="967" y="603" width="199" height="26" rx="3" fill="#fdfdfd" stroke="#c3c8d0" stroke-width="1"/>
+<text x="1066.5" y="620" font-size="12" fill="#111827" font-weight="400" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif">Aufnahmen abbrechen &amp; aufraeumen</text>
+</svg>

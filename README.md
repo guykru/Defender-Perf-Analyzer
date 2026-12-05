@@ -40,18 +40,25 @@ flowchart LR
 
 Die Ressourcenmessung und das Einlesen der Defender-Features laufen unabhängig davon in ihren eigenen Tabs, jeweils für alle Server der Serverliste.
 
-## Screenshots
+## Abbildungen
 
-<!--
-Screenshots in docs/images/ ablegen und die Zeilen unten einkommentieren.
-Vor dem Hochladen Server-, Benutzer- und Domänennamen unkenntlich machen.
-![Server & Aufnahme](docs/images/server-aufnahme.png)
-![Ergebnisse](docs/images/ergebnisse.png)
-![Ressourcen: Defender vs. Rest](docs/images/ressourcen.png)
-![Defender-Features](docs/images/defender-features.png)
--->
+Die folgenden Bilder sind **schematische Darstellungen mit Beispieldaten** (erfundene Servernamen und Werte). Sie sind dem Aufbau der Oberfläche nachgebildet und keine echten Screenshots.
 
-_Screenshots der Oberfläche folgen._
+**Server & Aufnahme:** Serverliste, Status pro Server und Steuerung der WPR-Aufnahme.
+
+![Server & Aufnahme (schematisch)](docs/images/tab-server-aufnahme.svg)
+
+**Ergebnisse:** Scanlast pro Worker im Vergleich und automatische Hinweise.
+
+![Ergebnisse (schematisch)](docs/images/tab-ergebnisse.svg)
+
+**Ressourcen: Defender vs. Rest:** Defender-Anteil an der genutzten CPU pro Worker und Verteilung auf die Kategorien.
+
+![Ressourcen: Defender vs. Rest (schematisch)](docs/images/tab-ressourcen.svg)
+
+**Defender-Features:** Matrix der Einstellungen über alle Worker, Abweichungen blau, Warnungen orange.
+
+![Defender-Features (schematisch)](docs/images/tab-defender-features.svg)
 
 ## Wichtige Standardwerte
 
