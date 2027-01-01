@@ -180,6 +180,11 @@ $sync = [hashtable]::Synchronized(@{
 #region Kernfunktionen (laufen in GUI und Hintergrund-Runspace)
 $CoreBlock = {
 
+    # Version des Tools: steht im Fenstertitel, im Protokoll, in Aufnahme.json und in den Hinweisen der Exporte
+    $global:DefPerfVersion = '2027.01.01'
+    # Ressourcenmessung: unter dieser CPU-Gesamtlast (Prozent der Kapazitaet) gibt es keine Warnung zum Defender-Anteil
+    $global:DefPerfMinLoadPct = 10
+
     function Write-Log {
         param([string]$Message, [string]$Level = 'INFO')
         $sync.Log.Enqueue(('{0:HH:mm:ss} [{1}] {2}' -f (Get-Date), $Level, $Message))
@@ -263,7 +268,15 @@ $CoreBlock = {
         param($Value)
         if ($null -eq $Value) { return $null }
         if ($Value -is [datetime]) { return $Value }
-        $s = "$Value"
+        $s = "$Value".Trim()
+        # Windows-FILETIME (100 ns seit 1601, als Zahl oder Ziffernfolge): nur plausible Werte (Jahre 2000 bis 2100) umrechnen
+        if ($s -match '^\d{17,19}$') {
+            $ft = [long]0
+            if ([long]::TryParse($s, [ref]$ft) -and $ft -ge 125911584000000000 -and $ft -le 157469184000000000) {
+                return [datetime]::FromFileTime($ft)
+            }
+            return $null
+        }
         if ($s -match '/Date\((?<ms>-?\d+)') {
             return [DateTimeOffset]::FromUnixTimeMilliseconds([long]$Matches.ms).LocalDateTime
         }
@@ -549,7 +562,41 @@ $CoreBlock = {
         if (-not ($h | Where-Object { $_ -match '^(⚠|✖)' })) { $h.Insert(0, '✔ Keine Auffaelligkeiten nach den eingebauten Regeln.') }
         $h.Add('')
         $h.Add('Hinweis: Gemessen werden nur Antivirus-Scans, nicht DLP-Klassifizierung oder EDR (MsSense).')
+        $h.Add("Tool-Version: $global:DefPerfVersion")
         return ($h -join [Environment]::NewLine)
+    }
+
+    function Protect-ExportRows {
+        # Schutz vor Formeln in CSV/Excel: Texte, die mit = + @ oder - (gefolgt von einem Nicht-Ziffer-Zeichen) beginnen,
+        # bekommen ein Hochkomma vorangestellt. Dateinamen und Prozessnamen stammen von den Benutzern der Worker.
+        # Die Zeilen der Oberflaeche bleiben unveraendert (nur betroffene Zeilen werden kopiert).
+        param([object[]]$Rows)
+        foreach ($row in $Rows) {
+            if ($null -eq $row) { continue }
+            $copy = $null
+            foreach ($p in $row.PSObject.Properties) {
+                $v = $p.Value
+                if ($v -is [string] -and $v.Length -gt 1 -and $v -match '^(?:[=+@]|-[^\d\s])') {
+                    if ($null -eq $copy) { $copy = $row.PSObject.Copy() }
+                    $copy.($p.Name) = "'" + $v
+                }
+            }
+            if ($null -ne $copy) { $copy } else { $row }
+        }
+    }
+
+    function Test-RemoteFolder {
+        # Prueft den Ablageordner auf dem Worker; liefert einen Fehlertext oder $null
+        param([string]$Path)
+        if ($Path -notmatch '^[A-Za-z]:\\') { return 'Ablageordner auf dem Worker muss ein lokaler Pfad sein (z.B. C:\PerfLogs\DefenderPerf).' }
+        if ($Path -match '[\*\?"<>\|]' -or $Path.Substring(2) -match ':') { return 'Ablageordner auf dem Worker enthaelt ungueltige Zeichen.' }
+        $parts = @($Path.Substring(3) -split '\\' | Where-Object { $_ })
+        if ($parts.Count -eq 0) { return 'Ablageordner auf dem Worker darf kein Laufwerk sein (eigenen Unterordner angeben, z.B. D:\PerfLogs\DefenderPerf).' }
+        if ($parts -contains '..' -or $parts -contains '.') { return 'Ablageordner auf dem Worker darf keine relativen Teile (. oder ..) enthalten.' }
+        if ($parts[0] -match '^(Windows|Program Files|Program Files \(x86\)|Users|Benutzer)$' -or ($parts.Count -eq 1 -and $parts[0] -match '^(ProgramData|PerfLogs)$')) {
+            return "Ablageordner auf dem Worker darf kein Systemordner sein ($Path). Eigenen Unterordner angeben, z.B. C:\PerfLogs\DefenderPerf."
+        }
+        return $null
     }
 
     function Export-Results {
@@ -570,7 +617,7 @@ $CoreBlock = {
         Set-Content -Path (Join-Path $Folder 'Hinweise.txt') -Value $Results.Hints -Encoding (Get-Utf8Bom)
         if ($Settings.ExportCsv) {
             foreach ($name in $sets.Keys) {
-                $data = @($sets[$name])
+                $data = @(Protect-ExportRows @($sets[$name]))
                 if ($data.Count -eq 0) { continue }
                 $file = Join-Path $Folder "$name.csv"
                 $data | Export-Csv -Path $file -NoTypeInformation -Encoding (Get-Utf8Bom) -Delimiter ([char]$Settings.CsvDelimiter)
@@ -583,7 +630,7 @@ $CoreBlock = {
                 $xlsx = Join-Path $Folder 'Defender_Performance_Vergleich.xlsx'
                 if (Test-Path $xlsx) { Remove-Item $xlsx -Force }
                 foreach ($name in $sets.Keys) {
-                    $data = @($sets[$name])
+                    $data = @(Protect-ExportRows @($sets[$name]))
                     if ($data.Count -eq 0) { continue }
                     $data | Export-Excel -Path $xlsx -WorksheetName $name -AutoSize -FreezeTopRow -BoldTopRow -AutoFilter -TableStyle Medium2 -TableName ($name -replace '\W', '')
                 }
@@ -667,8 +714,56 @@ $CoreBlock = {
 '@
     }
 
+    function Protect-RemoteDir {
+        # Laeuft auf dem Worker: legt den Ablageordner an und beschraenkt ihn auf Administratoren und SYSTEM.
+        # ETL-Dateien enthalten Pfade und Prozesse aller angemeldeten Benutzer. Ohne eigene Rechte erbt der Ordner die
+        # Rechte des uebergeordneten Ordners (auf Datenlaufwerken duerfen Benutzer dort oft lesen und schreiben).
+        param([string]$Path)
+        $r = [pscustomobject]@{ Ok = $true; AclOk = $false; Meldung = '' }
+        # Kein Verweis (Junction/Symlink) im Pfad: sonst schreibt und loescht das Tool als Administrator an einem fremden Ort
+        $p = $Path
+        while ($p) {
+            $parent = Split-Path -Path $p -Parent
+            if (-not $parent -or $parent -eq $p) { break }   # Laufwerkswurzel erreicht
+            $it = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+            if ($it -and ($it.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                $r.Ok = $false
+                $r.Meldung = "Ablageordner abgelehnt: $p ist ein Verweis (Junction, Symlink oder eingehaengtes Laufwerk). Einen echten Ordner angeben."
+                return $r
+            }
+            $p = $parent
+        }
+        try {
+            if (-not (Test-Path -LiteralPath $Path)) { $null = New-Item -ItemType Directory -Path $Path -Force -ErrorAction Stop }
+        }
+        catch { $r.Ok = $false; $r.Meldung = "Ablageordner $Path liess sich nicht anlegen: $($_.Exception.Message)"; return $r }
+        # Besitzer Administratoren, Vererbung aus, Vollzugriff nur fuer Administratoren (BA) und SYSTEM (SY)
+        $sddl = 'O:BAG:SYD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)'
+        try {
+            $acl = New-Object System.Security.AccessControl.DirectorySecurity
+            $acl.SetSecurityDescriptorSddlForm($sddl, ([System.Security.AccessControl.AccessControlSections]'Owner, Group, Access'))
+            Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
+        }
+        catch {
+            try {
+                $null = & icacls.exe $Path /setowner '*S-1-5-32-544' /C /Q 2>&1
+                $null = & icacls.exe $Path /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' /C /Q 2>&1
+            } catch {}
+        }
+        # Ergebnis pruefen: Vererbung aus und keine Rechte fuer andere Konten
+        try {
+            $now = Get-Acl -LiteralPath $Path -ErrorAction Stop
+            $other = @($now.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
+                Where-Object { $_.IdentityReference.Value -notin 'S-1-5-32-544', 'S-1-5-18' })
+            $r.AclOk = ($now.AreAccessRulesProtected -and $other.Count -eq 0)
+            if (-not $r.AclOk) { $r.Meldung = "Zugriffsrechte auf $Path liessen sich nicht auf Administratoren und SYSTEM beschraenken" }
+        }
+        catch { $r.Meldung = "Zugriffsrechte auf $Path nicht pruefbar: $($_.Exception.Message)" }
+        return $r
+    }
+
     function Get-HelperText {
-        "function Find-MpWprp {`n$(${function:Find-MpWprp})`n}"
+        "function Find-MpWprp {`n$(${function:Find-MpWprp})`n}`nfunction Protect-RemoteDir {`n$(${function:Protect-RemoteDir})`n}"
     }
 
     function Remote-Check {
@@ -724,10 +819,14 @@ $CoreBlock = {
             $freeMB = [math]::Round([double]$d.Free / 1MB, 0)
         } catch {}
         if ($null -ne $freeMB -and $freeMB -lt 1536) {
-            return [pscustomobject]@{ Ok = $false; Profil = '-'; TempTo = $false; FreeMB = $freeMB; BaseMB = 0; Watchdog = $false
+            return [pscustomobject]@{ Ok = $false; Profil = '-'; TempTo = $false; FreeMB = $freeMB; BaseMB = 0; Watchdog = $false; AclOk = $false
                 Meldung = "Zu wenig freier Platz fuer $RemoteDir ($freeMB MB frei, mindestens 1536 MB noetig)" }
         }
-        $null = New-Item -ItemType Directory -Path $RemoteDir -Force
+        # Ablageordner anlegen und auf Administratoren und SYSTEM beschraenken (ETL enthaelt Daten aller Benutzer)
+        $dir = Protect-RemoteDir -Path $RemoteDir
+        if (-not $dir.Ok) {
+            return [pscustomobject]@{ Ok = $false; Profil = '-'; TempTo = $false; FreeMB = $freeMB; BaseMB = 0; Watchdog = $false; AclOk = $false; Meldung = $dir.Meldung }
+        }
         $prof = $null; try { $prof = Find-MpWprp } catch {}
         $ownWprp = $null
         if (-not $prof -and $AllowFallback) {
@@ -735,7 +834,7 @@ $CoreBlock = {
             Set-Content -Path $ownWprp -Value $FallbackXml -Encoding UTF8
             $prof = [pscustomobject]@{ Arg = "$ownWprp!DefPerfGui.Verbose"; FileMode = $true; Name = 'Fallback-Profil (eigenes)' }
         }
-        if (-not $prof) { return [pscustomobject]@{ Ok = $false; Profil = '-'; TempTo = $false; FreeMB = $freeMB; BaseMB = 0; Watchdog = $false; Meldung = 'Kein WPR-Profil gefunden' } }
+        if (-not $prof) { return [pscustomobject]@{ Ok = $false; Profil = '-'; TempTo = $false; FreeMB = $freeMB; BaseMB = 0; Watchdog = $false; AclOk = $dir.AclOk; Meldung = 'Kein WPR-Profil gefunden' } }
         if ($CancelExisting) {
             & wpr.exe -cancel -instancename $Instance 2>&1 | Out-Null
             & wpr.exe -cancel -instancename 'MSFT_MpPerformanceRecording' 2>&1 | Out-Null
@@ -760,10 +859,22 @@ $CoreBlock = {
         $watchdog = $false
         if ($code -eq 0 -and [double]$WatchdogMinutes -gt 0) {
             try {
+                $at = (Get-Date).AddMinutes([double]$WatchdogMinutes)
                 $act = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\wpr.exe') -Argument ('-cancel -instancename ' + $Instance)
-                $trg = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes([double]$WatchdogMinutes)
                 $prin = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-                $null = Register-ScheduledTask -TaskName ('DefPerfWatchdog_' + $Instance) -Action $act -Trigger $trg -Principal $prin -Force -ErrorAction Stop
+                $taskName = 'DefPerfWatchdog_' + $Instance
+                try {
+                    # Mit Ablaufdatum: der Task loescht sich eine Stunde nach dem Ausloesen selbst, falls das Tool nicht mehr aufraeumt
+                    $trg = New-ScheduledTaskTrigger -Once -At $at
+                    $trg.EndBoundary = $at.AddMinutes(30).ToString('s')
+                    $set = New-ScheduledTaskSettingsSet -DeleteExpiredTaskAfter (New-TimeSpan -Minutes 30)
+                    $null = Register-ScheduledTask -TaskName $taskName -Action $act -Trigger $trg -Principal $prin -Settings $set -Force -ErrorAction Stop
+                }
+                catch {
+                    # Rueckfall ohne Ablaufdatum (der Zeitabbruch selbst ist wichtiger als das Selbstloeschen)
+                    $trg = New-ScheduledTaskTrigger -Once -At $at
+                    $null = Register-ScheduledTask -TaskName $taskName -Action $act -Trigger $trg -Principal $prin -Force -ErrorAction Stop
+                }
                 $watchdog = $true
             } catch {}
         }
@@ -774,6 +885,7 @@ $CoreBlock = {
             FreeMB  = $freeMB
             BaseMB  = $baseMB
             Watchdog = $watchdog
+            AclOk   = $dir.AclOk
             Meldung = $(if ($code -eq 0) { 'Aufnahme laeuft' } else { ("wpr Exitcode {0}: {1}" -f $code, $out.Trim()) })
         }
     }
@@ -870,9 +982,11 @@ $CoreBlock = {
     }
 
     function Get-LiveSessions {
-        # Liefert pro Servername eine offene Sitzung dieses Runspace; abgebrochene Sitzungen werden neu aufgebaut
+        # Liefert pro Servername eine offene Sitzung dieses Runspace; abgebrochene Sitzungen werden neu aufgebaut.
+        # Fehlende Sitzungen entstehen alle gleichzeitig: nacheinander kostet jeder nicht erreichbare Worker seine volle Wartezeit.
         param([string[]]$Names, $Credential)
         $out = New-Object System.Collections.Generic.List[object]
+        $missing = New-Object System.Collections.Generic.List[string]
         $byName = @{}
         foreach ($x in @(Get-PSSession)) {
             if (-not $byName.ContainsKey($x.ComputerName)) { $byName[$x.ComputerName] = New-Object System.Collections.Generic.List[object] }
@@ -884,13 +998,19 @@ $CoreBlock = {
                 $s = $byName[$n] | Where-Object { $_.State -eq 'Opened' } | Select-Object -First 1
                 if (-not $s) { $byName[$n] | Remove-PSSession -ErrorAction SilentlyContinue }
             }
-            if (-not $s) {
-                $p = @{ ComputerName = $n; ErrorAction = 'SilentlyContinue' }
-                if ($Credential) { $p.Credential = $Credential }
-                $s = New-PSSession @p
-                if ($s) { Write-Log "$n : Sitzung neu aufgebaut" } else { Set-ServerStatus $n @{ Status = 'Verbindung verloren' } }
+            if ($s) { $out.Add($s) } else { $missing.Add($n) }
+        }
+        if ($missing.Count) {
+            $p = @{ ComputerName = $missing.ToArray(); ThrottleLimit = [math]::Min(64, $missing.Count); ErrorAction = 'SilentlyContinue' }
+            if ($Credential) { $p.Credential = $Credential }
+            $got = @{}
+            foreach ($x in @(New-PSSession @p)) {
+                if (-not $x) { continue }
+                $got[$x.ComputerName] = $true
+                $out.Add($x)
+                Write-Log "$($x.ComputerName) : Sitzung neu aufgebaut"
             }
-            if ($s) { $out.Add($s) }
+            foreach ($n in $missing) { if (-not $got.ContainsKey($n)) { Set-ServerStatus $n @{ Status = 'Verbindung verloren' } } }
         }
         return $out.ToArray()
     }
@@ -978,6 +1098,44 @@ $CoreBlock = {
         Write-Log "Auswertung abgeschlossen ($(@($res.Workers).Count) Worker)."
     }
 
+    function Invoke-SizeCheck {
+        # Prueft die Groesse der Trace-Dateien und bricht Aufnahmen ueber dem Limit ab.
+        # Liefert die Namen der Worker, deren Abbruch bestaetigt ist (der Worker hat geantwortet). Ohne Antwort gilt die
+        # Aufnahme weiter als laufend: der Worker bleibt in der Ueberwachung und der Abbruch wird beim naechsten Pruefpunkt wiederholt.
+        param($Sessions, $Settings, [hashtable]$Limits, [hashtable]$BaseMB)
+        $done = New-Object System.Collections.Generic.List[string]
+        $Sessions = @($Sessions | Where-Object { $_ })
+        if (-not $Sessions.Count) { return @() }
+        $sizes = @(Invoke-Command -Session $Sessions -ScriptBlock ${function:Remote-Size} -ArgumentList $Settings.RemoteFolder -ThrottleLimit $Sessions.Count -ErrorAction SilentlyContinue)
+        $over = New-Object System.Collections.Generic.List[string]
+        foreach ($z in $sizes) {
+            if ($null -eq $z -or -not $z.PSComputerName) { continue }
+            $mb = [math]::Max(0, [double]$z.MB - [double]$BaseMB[$z.PSComputerName])   # ohne Dateien, die schon vor dem Start da waren
+            Set-ServerStatus $z.PSComputerName @{ ETL_MB = $mb }
+            $lim = [double]$Limits[$z.PSComputerName]
+            if ($lim -gt 0 -and $mb -gt $lim) { $over.Add($z.PSComputerName) }
+        }
+        if ($over.Count) {
+            $os = @($Sessions | Where-Object { $over.Contains($_.ComputerName) })
+            $cl = @(Invoke-Command -Session $os -ScriptBlock ${function:Remote-Cleanup} -ArgumentList $Settings.RemoteFolder, $Settings.Instance, $true, $null -ThrottleLimit $os.Count -ErrorAction SilentlyContinue)
+            $answered = @{}
+            foreach ($c in $cl) { if ($c -and $c.PSComputerName) { $answered[$c.PSComputerName] = $true } }
+            foreach ($c in $over) {
+                $lim = [double]$Limits[$c]
+                if ($answered.ContainsKey($c)) {
+                    $done.Add($c)
+                    Set-ServerStatus $c @{ Status = 'Abgebrochen (Groessenlimit)'; Meldung = "Trace groesser als $lim MB" }
+                    Write-Log "$c : Aufnahme abgebrochen, Trace groesser als $lim MB (Einstellung 'Max. ETL-Groesse' bzw. freier Platz auf dem Worker)" 'WARN'
+                }
+                else {
+                    Set-ServerStatus $c @{ Status = 'Groessenlimit: Abbruch nicht bestaetigt'; Meldung = "Trace groesser als $lim MB, Worker antwortet nicht" }
+                    Write-Log "$c : Trace groesser als $lim MB, aber der Abbruch ist nicht bestaetigt (Worker antwortet nicht). Neuer Versuch beim naechsten Pruefpunkt." 'ERROR'
+                }
+            }
+        }
+        return $done.ToArray()
+    }
+
     function Invoke-RecordingWorkflow {
         param($A)
         $S = $A.Settings
@@ -986,7 +1144,7 @@ $CoreBlock = {
         $null = New-Item -ItemType Directory -Path $runFolder -Force
         $sync.LogFile = Join-Path $runFolder 'Protokoll.txt'
         $minutes = [double]$S.RecordMinutes
-        Write-Log "Aufnahme: $($A.Servers.Count) Server, $minutes Minuten, Ablage $runFolder"
+        Write-Log "Aufnahme: $($A.Servers.Count) Server, $minutes Minuten, Ablage $runFolder (Tool-Version $global:DefPerfVersion)"
 
         foreach ($srv in $A.Servers) { Set-ServerStatus $srv @{ Status = 'Verbinde...'; ETL_MB = $null; Meldung = '' } }
         $sessions = @(Open-Sessions -Servers $A.Servers -Settings $S -Credential $A.Credential)
@@ -995,6 +1153,7 @@ $CoreBlock = {
         # Zustand pro Server fuer die Aufraeumgarantie: 'recording' (Aufnahme laeuft evtl.), 'stopped' (ETL liegt auf dem Worker), 'clean'
         $state = @{}
         $copied = @{}
+        $analyzed = @{}   # Auswertung gelungen: erst dann darf eine nicht kopierte ETL-Datei auf dem Worker geloescht werden
         $cancelled = $false
         $doCopy = $true
         $etlPattern = "{0}_$stamp.etl"
@@ -1008,7 +1167,7 @@ $CoreBlock = {
             $startRes = Invoke-OnSessions -All -Sessions $sessions -Block ${function:Remote-Start} -Settings $S -ArgList @(
                 $S.RemoteFolder, $S.Instance, [bool]$S.CancelExisting, [bool]$S.FallbackProfile, (Get-FallbackWprpXml), (Get-HelperText), $watchdogMinutes)
             $active = New-Object System.Collections.Generic.List[string]
-            $noTempTo = 0; $noWatchdog = 0
+            $noTempTo = 0; $noWatchdog = 0; $noAcl = 0
             $limit = [double]$S.MaxEtlMB
             $limits = @{}; $baseMB = @{}
             foreach ($r in $startRes) {
@@ -1017,6 +1176,7 @@ $CoreBlock = {
                     $active.Add($cn)
                     if (-not $r.TempTo) { $noTempTo++ }
                     if (-not $r.Watchdog) { $noWatchdog++ }
+                    if (-not $r.AclOk) { $noAcl++ }
                     # Groessenlimit pro Worker: Einstellung, hoechstens aber die Haelfte des freien Platzes abzueglich 1 GB Reserve
                     # (beim Speichern liegen Trace-Dateien und fertige ETL kurz nebeneinander)
                     $lim = $limit
@@ -1039,11 +1199,13 @@ $CoreBlock = {
             if ($noTempTo) { Write-Log "Auf $noTempTo Server(n) liess sich der Ablageort der temporaeren Trace-Dateien nicht setzen (-recordtempto). Dort ist keine Groessenueberwachung moeglich." 'WARN' }
             if ($noWatchdog) { Write-Log "Auf $noWatchdog Server(n) liess sich der Zeitabbruch (geplanter Task) nicht einrichten. Faellt der Admin-PC aus, laeuft die Aufnahme dort weiter." 'WARN' }
             else { Write-Log "Zeitabbruch auf den Workern eingerichtet: Aufnahme endet dort spaetestens nach $watchdogMinutes Minuten von selbst." }
+            if ($noAcl) { Write-Log "Auf $noAcl Server(n) liessen sich die Zugriffsrechte des Ablageordners nicht auf Administratoren und SYSTEM beschraenken. Angemeldete Benutzer koennen die ETL-Datei dort evtl. lesen (pruefen: icacls `"$($S.RemoteFolder)`")." 'WARN' }
 
             # 2) Warten, dabei alle 30 s die Groesse der Trace-Dateien pruefen
             $start = Get-Date
             $end = $start.AddMinutes($minutes)
             $nextCheck = $start.AddSeconds(30)
+            $nextReconnect = $start.AddMinutes(5)
             while ((Get-Date) -lt $end) {
                 if ($sync.Cancel -or $sync.StopNow) { break }
                 $left = $end - (Get-Date)
@@ -1052,35 +1214,18 @@ $CoreBlock = {
                 if ($active.Count -and (Get-Date) -ge $nextCheck) {
                     $nextCheck = (Get-Date).AddSeconds(30)
                     $ss = @(Get-PSSession | Where-Object { $_.State -eq 'Opened' -and $active.Contains($_.ComputerName) })
-                    if ($ss.Count) {
-                        $sizes = @(Invoke-Command -Session $ss -ScriptBlock ${function:Remote-Size} -ArgumentList $S.RemoteFolder -ThrottleLimit $ss.Count -ErrorAction SilentlyContinue)
-                        $over = New-Object System.Collections.Generic.List[string]
-                        foreach ($z in $sizes) {
-                            $mb = [math]::Max(0, [double]$z.MB - [double]$baseMB[$z.PSComputerName])   # ohne Dateien, die schon vor dem Start da waren
-                            Set-ServerStatus $z.PSComputerName @{ ETL_MB = $mb }
-                            $lim = [double]$limits[$z.PSComputerName]
-                            if ($lim -gt 0 -and $mb -gt $lim) { $over.Add($z.PSComputerName) }
-                        }
-                        if ($over.Count) {
-                            $os = @($ss | Where-Object { $over.Contains($_.ComputerName) })
-                            $null = Invoke-Command -Session $os -ScriptBlock ${function:Remote-Cleanup} -ArgumentList $S.RemoteFolder, $S.Instance, $true, $null -ThrottleLimit $os.Count -ErrorAction SilentlyContinue
-                            foreach ($c in $over) {
-                                $state[$c] = 'clean'; [void]$active.Remove($c)
-                                $lim = [double]$limits[$c]
-                                Set-ServerStatus $c @{ Status = 'Abgebrochen (Groessenlimit)'; Meldung = "Trace groesser als $lim MB" }
-                                Write-Log "$c : Aufnahme abgebrochen, Trace groesser als $lim MB (Einstellung 'Max. ETL-Groesse' bzw. freier Platz auf dem Worker)" 'WARN'
-                            }
-                        }
+                    # Abgebrochene Sitzungen alle 5 Minuten neu aufbauen, damit die Groessenueberwachung dort nicht bis zum Ende ausfaellt
+                    if ($ss.Count -lt $active.Count -and (Get-Date) -ge $nextReconnect) {
+                        $nextReconnect = (Get-Date).AddMinutes(5)
+                        $ss = @(Get-LiveSessions -Names $active.ToArray() -Credential $A.Credential)
+                    }
+                    foreach ($c in @(Invoke-SizeCheck -Sessions $ss -Settings $S -Limits $limits -BaseMB $baseMB)) {
+                        $state[$c] = 'clean'; [void]$active.Remove($c)
                     }
                 }
                 Start-Sleep -Milliseconds 500
             }
             $actualMinutes = [math]::Round(((Get-Date) - $start).TotalMinutes, 1)
-            # Aufnahmedauer neben den ETL-Dateien ablegen: eine spaetere Auswertung des Ordners kennt sie sonst nicht
-            try {
-                [pscustomobject]@{ Stamp = $stamp; Minutes = $actualMinutes } | ConvertTo-Json |
-                    Set-Content -Path (Join-Path $runFolder 'Aufnahme.json') -Encoding UTF8
-            } catch {}
 
             # 3) Abbruch? (Aufraeumen erfolgt im finally)
             if ($sync.Cancel) {
@@ -1096,6 +1241,13 @@ $CoreBlock = {
             $sync.ProgressText = 'Speichere Aufnahmen (wpr -stop)...'
             foreach ($c in $active) { Set-ServerStatus $c @{ Status = 'Speichere...' } }
             $recSessions = @(Get-LiveSessions -Names $active.ToArray() -Credential $A.Credential)
+            # Dauer erst unmittelbar vor dem Stoppen festhalten (der Neuaufbau von Sitzungen zaehlt zur Aufnahme)
+            $actualMinutes = [math]::Round(((Get-Date) - $start).TotalMinutes, 1)
+            # Aufnahmedauer neben den ETL-Dateien ablegen: eine spaetere Auswertung des Ordners kennt sie sonst nicht
+            try {
+                [pscustomobject]@{ Stamp = $stamp; Minutes = $actualMinutes; Version = $global:DefPerfVersion } | ConvertTo-Json |
+                    Set-Content -Path (Join-Path $runFolder 'Aufnahme.json') -Encoding UTF8
+            } catch {}
             $stopRes = @(Invoke-OnSessions -All -Sessions $recSessions -Block ${function:Remote-Stop} -ArgList @($S.RemoteFolder, $S.Instance, $stamp) -Settings $S)
 
             $items = New-Object System.Collections.Generic.List[object]
@@ -1129,12 +1281,14 @@ $CoreBlock = {
             }
             $reports = @{}; $errs = @{}
             if ($remoteMode -and $okStops.Count) {
-                # Auswertung auf allen Workern gleichzeitig
-                $sync.ProgressText = "Auswertung auf $($okStops.Count) Worker(n) laeuft..."
+                # Auswertung auf den Workern in Gruppen (Einstellung): alle gleichzeitig waere eine Lastspitze auf produktiven Hosts
+                $par = [int]$S.AnalyzeParallel
+                if ($par -le 0) { $par = 20 }
+                $sync.ProgressText = "Auswertung auf $($okStops.Count) Worker(n) laeuft (hoechstens $par gleichzeitig)..."
                 foreach ($r in $okStops) { Set-ServerStatus $r.PSComputerName @{ Status = 'Auswertung (remote)...' } }
                 $ss = @(Get-LiveSessions -Names @($okStops | ForEach-Object PSComputerName) -Credential $A.Credential)
                 if ($ss.Count) {
-                    $job = Invoke-Command -Session $ss -ScriptBlock ${function:Remote-Analyze} -ArgumentList $S.RemoteFolder, $stamp, $prm -AsJob -ThrottleLimit $ss.Count
+                    $job = Invoke-Command -Session $ss -ScriptBlock ${function:Remote-Analyze} -ArgumentList $S.RemoteFolder, $stamp, $prm -AsJob -ThrottleLimit $par
                     while ($job.State -in 'NotStarted', 'Running') {
                         if ($sync.Cancel) { Stop-Job $job; break }
                         Start-Sleep -Milliseconds 500
@@ -1142,6 +1296,7 @@ $CoreBlock = {
                     foreach ($o in @(Receive-Job $job -ErrorAction SilentlyContinue)) {
                         if ($null -eq $o -or -not $o.PSObject.Properties['Json']) { continue }
                         if ($o.Error) { $errs[$o.PSComputerName] = $o.Error; continue }
+                        if (-not $o.Json) { $errs[$o.PSComputerName] = 'Leere Auswertung vom Worker erhalten'; continue }
                         try { $reports[$o.PSComputerName] = $o.Json | ConvertFrom-Json }
                         catch { $errs[$o.PSComputerName] = "Antwort des Workers nicht lesbar: $($_.Exception.Message)" }
                     }
@@ -1173,6 +1328,7 @@ $CoreBlock = {
                         Set-ServerStatus $cn @{ Status = 'Auswertung...' }
                         $report = Get-ReportLocal -Path $localFile -Settings $S
                     }
+                    $analyzed[$cn] = $true
                     Set-ServerStatus $cn @{ Status = 'Fertig'; Meldung = $(if ($doCopy) { "ETL: $localFile" } else { 'ETL nicht kopiert' }) }
                     Write-Log "$label ausgewertet ($($r.SizeMB) MB)"
                 }
@@ -1193,8 +1349,10 @@ $CoreBlock = {
                 $rec = @($state.Keys | Where-Object { $state[$_] -eq 'recording' })
                 $del = New-Object System.Collections.Generic.List[string]
                 foreach ($cn in @($state.Keys | Where-Object { $state[$_] -eq 'stopped' })) {
-                    if ($cancelled -or ($S.DeleteRemote -and (-not $doCopy -or $copied[$cn]))) { $del.Add($cn) }
-                    elseif ($S.DeleteRemote) { Write-Log "$cn : ETL konnte nicht kopiert werden und bleibt auf dem Worker in $($S.RemoteFolder)" 'WARN' }
+                    # Loeschen nur, wenn die Aufnahme gesichert ist: kopiert, oder (ohne Kopie) auf dem Worker ausgewertet
+                    $safe = $copied[$cn] -or (-not $doCopy -and $analyzed[$cn])
+                    if ($cancelled -or ($S.DeleteRemote -and $safe)) { $del.Add($cn) }
+                    elseif ($S.DeleteRemote) { Write-Log "$cn : ETL wurde weder kopiert noch ausgewertet und bleibt auf dem Worker in $($S.RemoteFolder) (spaeter erneut auswerten oder mit 'Aufnahmen abbrechen & aufraeumen' loeschen)" 'WARN' }
                 }
                 $names = @($rec) + @($del)
                 if ($names.Count) {
@@ -1406,8 +1564,15 @@ $CoreBlock = {
                 $list = @($ex[1] | Where-Object { $_ })
                 Add-Row 'Ausschluesse' $ex[0] ($list -join '; ') 'Info' ('{0} Eintraege' -f $list.Count)
             }
-            $vhdOk = (@(@($pr.ExclusionExtension) -match '^\.?vhdx?$').Count -gt 0) -or (@(@($pr.ExclusionPath) -match '\.vhdx?').Count -gt 0)
-            Add-Row 'Ausschluesse' 'FSLogix VHD/VHDX ausgeschlossen' $(if ($vhdOk) { 'Ja' } else { 'Nein' }) $(if ($vhdOk) { 'OK' } else { 'Warnung' }) $(if (-not $vhdOk) { 'Empfehlung: *.vhd/*.vhdx bzw. FSLogix-Container-Pfade ausschliessen' })
+            # Sind Ausschluesse vor lokalen Administratoren verborgen (HideExclusionsFromLocalAdmins), liefert Get-MpPreference nur einen Platzhalter "N/A: ..."
+            $exHidden = @(@($pr.ExclusionPath) + @($pr.ExclusionExtension) + @($pr.ExclusionProcess) | Where-Object { "$_" -match '^\s*N/A\b' }).Count -gt 0
+            if ($exHidden) {
+                Add-Row 'Ausschluesse' 'FSLogix VHD/VHDX ausgeschlossen' 'nicht lesbar' 'Info' 'Ausschluesse sind vor lokalen Administratoren verborgen (HideExclusionsFromLocalAdmins); Pruefung hier nicht moeglich'
+            }
+            else {
+                $vhdOk = (@(@($pr.ExclusionExtension) -match '^\.?vhdx?$').Count -gt 0) -or (@(@($pr.ExclusionPath) -match '\.vhdx?').Count -gt 0)
+                Add-Row 'Ausschluesse' 'FSLogix VHD/VHDX ausgeschlossen' $(if ($vhdOk) { 'Ja' } else { 'Nein' }) $(if ($vhdOk) { 'OK' } else { 'Warnung' }) $(if (-not $vhdOk) { 'Empfehlung: *.vhd/*.vhdx bzw. FSLogix-Container-Pfade ausschliessen' })
+            }
 
             $ids = @($pr.AttackSurfaceReductionRules_Ids)
             $acts = @($pr.AttackSurfaceReductionRules_Actions)
@@ -1908,9 +2073,12 @@ $CoreBlock = {
     }
 
     function Build-ResourceResults {
-        param([hashtable]$Data, [object[]]$Ticks, $Settings, [string[]]$CatNames, [hashtable]$Errors)
+        # $Incomplete: Server, deren Messung vorzeitig endete (Verbindung verloren); ausgewertet wird dort der letzte Zwischenstand
+        param([hashtable]$Data, [object[]]$Ticks, $Settings, [string[]]$CatNames, [hashtable]$Errors, [hashtable]$Incomplete = @{})
         $allCats = @($CatNames) + 'Sonstige'
         $warnAt = [double]$Settings.DefenderShareWarn
+        $minLoad = [double]$global:DefPerfMinLoadPct
+        $incompleteLabels = New-Object System.Collections.Generic.List[string]
         $summary = New-Object System.Collections.Generic.List[object]
         $catRows = New-Object System.Collections.Generic.List[object]
         $procRows = New-Object System.Collections.Generic.List[object]
@@ -1944,6 +2112,7 @@ $CoreBlock = {
                 continue
             }
             $workers.Add($label)
+            if ($Incomplete.ContainsKey($cn)) { $incompleteLabels.Add($label) }
             $t = $d.Tot
             $el = [double]$t.Elapsed100ns
             $cores = [int]$t.Cores
@@ -2026,7 +2195,8 @@ $CoreBlock = {
                 Messaufwand_CPU_Prozent     = & $r2 ([double]$t.OwnCpu / $cap * 100)
                 CPU_nicht_zuordenbar_Prozent = & $r2 ([double]$t.UnattributedCpu / $cap * 100)
                 Anteil_Prozent              = [math]::Min(100, (& $r1 $share))
-                Bewertung                   = $(if ($share -ge $warnAt) { 'Warnung' } else { 'OK' })
+                # Warnung nur bei nennenswerter Gesamtlast: auf einem fast leeren Worker ist ein hoher Anteil schnell erreicht und sagt nichts aus
+                Bewertung                   = $(if ($share -ge $warnAt -and ($totCpu / $cap * 100) -ge $minLoad) { 'Warnung' } else { 'OK' })
                 Fehler                      = $null
             })
         }
@@ -2054,6 +2224,7 @@ $CoreBlock = {
             Ticks    = $tickRows.ToArray()
             Workers  = $workers.ToArray()
             CatNames = $allCats
+            Incomplete = $incompleteLabels.ToArray()
             Created  = Get-Date
         }
         $res.Hints = Get-ResourceHints -Res $res -WarnAt $warnAt
@@ -2073,8 +2244,15 @@ $CoreBlock = {
             $avgRam   = ($ok | Measure-Object RAM_Defender_MB -Average).Average
             $h.Add(('■ Ueber {0} Worker: Defender nutzt im Schnitt {1:N1} % der genutzten CPU (= {2:N2} % der Gesamtkapazitaet, {3:N2} Kerne) bei {4:N1} % CPU-Gesamtlast. Verhaeltnis Defender zu Rest ca. 1 : {5:N1}. RAM Defender im Schnitt {6:N0} MB.' -f `
                 $ok.Count, $avgShare, $avgMach, $avgCores, $avgTot, $(if ($avgShare -gt 0) { (100 - $avgShare) / $avgShare } else { 0 }), $avgRam))
-            foreach ($r in ($ok | Where-Object { $_.Defender_Anteil_CPU_Prozent -ge $WarnAt } | Sort-Object Defender_Anteil_CPU_Prozent -Descending)) {
+            foreach ($r in ($ok | Where-Object { $_.Bewertung -eq 'Warnung' } | Sort-Object Defender_Anteil_CPU_Prozent -Descending)) {
                 $h.Add(('⚠ {0}: Defender-Anteil {1:N1} % liegt ueber der Warnschwelle von {2} % (Spitze {3:N1} % der Gesamtkapazitaet).' -f $r.Worker, $r.Defender_Anteil_CPU_Prozent, $WarnAt, $r.CPU_Defender_Max_Prozent))
+            }
+            $lowLoad = @($ok | Where-Object { $_.Bewertung -ne 'Warnung' -and $_.Defender_Anteil_CPU_Prozent -ge $WarnAt })
+            if ($lowLoad.Count) {
+                $h.Add(("ℹ Defender-Anteil ueber {0} %, aber CPU-Gesamtlast unter {1} % (deshalb keine Warnung): {2}." -f $WarnAt, $global:DefPerfMinLoadPct, (($lowLoad | ForEach-Object { '{0} ({1:N1} % bei {2:N1} % Last)' -f $_.Worker, $_.Defender_Anteil_CPU_Prozent, $_.CPU_Gesamt_Prozent }) -join ', ')))
+            }
+            if (@($Res.Incomplete).Count) {
+                $h.Add("⚠ Messung unvollstaendig (Verbindung verloren, ausgewertet bis zum letzten Zwischenstand, siehe Spalte 'Dauer Min'): $(@($Res.Incomplete) -join ', ').")
             }
             $topDef = @($ok | Where-Object { $_.Rang_Defender -eq 1 })
             if ($topDef.Count) { $h.Add("⚠ Ein Defender-Prozess ist der groesste CPU-Verbraucher auf: $(($topDef | ForEach-Object Worker) -join ', ').") }
@@ -2092,6 +2270,7 @@ $CoreBlock = {
         $h.Add('• Genutzte CPU = Kapazitaet minus Leerlauf. CPU-Zeit von Prozessen, die zwischen zwei Messpunkten starten oder enden, laesst sich keinem Prozess zuordnen. Sie steht als "(nicht zuordenbar: kurzlebige Prozesse)" in der Kategorie Sonstige und zaehlt zur genutzten CPU (Spalte "CPU nicht zuordenbar Prozent").')
         $h.Add('• Der Messprozess selbst (wsmprovhost) ist herausgerechnet, siehe "Messaufwand". Die WMI-Abfrage der Messung laeuft aber in WmiPrvSE und ist dort (Kategorie Windows) enthalten.')
         $h.Add('• "Kerne" = logische Prozessoren (mit Hyper-Threading doppelt so viele wie physische Kerne).')
+        $h.Add("Tool-Version: $global:DefPerfVersion")
         return ($h -join [Environment]::NewLine)
     }
 
@@ -2161,6 +2340,7 @@ $CoreBlock = {
                 Start-Sleep -Milliseconds 1000
             }
             & $handle (Receive-Job $job -ErrorAction SilentlyContinue)
+            $stoppedEarly = [bool]$sync.StopNow
             foreach ($cj in $job.ChildJobs) {
                 if ($cj.State -eq 'Failed') {
                     $msg = "$($cj.JobStateInfo.Reason.Message)"
@@ -2173,8 +2353,19 @@ $CoreBlock = {
             Remove-Job $job -Force -ErrorAction SilentlyContinue
             foreach ($sx in $sessions) { if (-not $data.ContainsKey($sx.ComputerName) -and -not $errors.ContainsKey($sx.ComputerName)) { $errors[$sx.ComputerName] = 'Keine Messdaten (Messung zu kurz oder abgebrochen)' } }
 
+            # Ohne Schlussstand (und ohne "Jetzt beenden") ist die Messung dieses Workers vorzeitig abgebrochen, z.B. durch Verbindungsverlust
+            $incomplete = @{}
+            if (-not $stoppedEarly) {
+                foreach ($cn in @($data.Keys)) {
+                    if (-not $data[$cn].Tot.Final) {
+                        $incomplete[$cn] = $true
+                        Set-ServerStatus $cn @{ Status = 'Messung unvollstaendig'; Meldung = 'Verbindung verloren, ausgewertet bis zum letzten Zwischenstand' }
+                        Write-Log "$cn : Messung unvollstaendig (Verbindung verloren), ausgewertet wird der letzte Zwischenstand" 'WARN'
+                    }
+                }
+            }
             $sync.ProgressText = 'Werte Messung aus...'
-            $res = Build-ResourceResults -Data $data -Ticks $ticks.ToArray() -Settings $S -CatNames $cats.Names -Errors $errors
+            $res = Build-ResourceResults -Data $data -Ticks $ticks.ToArray() -Settings $S -CatNames $cats.Names -Errors $errors -Incomplete $incomplete
             $sync.ResResults = $res
             $sync.ResReady = $true
             Write-Log ("Ressourcenmessung ausgewertet: {0} Worker" -f @($res.Workers).Count)
@@ -2206,7 +2397,7 @@ $CoreBlock = {
         $null = New-Item -ItemType Directory -Path $Folder -Force
         $written = New-Object System.Collections.Generic.List[string]
         foreach ($name in $Sets.Keys) {
-            $data = @($Sets[$name])
+            $data = @(Protect-ExportRows @($Sets[$name]))
             if ($data.Count -eq 0) { continue }
             $hasRaw = $data[0].PSObject.Properties['Raw']
             $flat = if ($hasRaw) { $data | Select-Object * -ExcludeProperty Raw } else { $data }
@@ -2225,7 +2416,7 @@ $CoreBlock = {
                 $xlsx = Join-Path $Folder $XlsxName
                 if (Test-Path $xlsx) { Remove-Item $xlsx -Force }
                 foreach ($name in $Sets.Keys) {
-                    $data = @($Sets[$name])
+                    $data = @(Protect-ExportRows @($Sets[$name]))
                     if ($data.Count -eq 0) { continue }
                     if ($data[0].PSObject.Properties['Raw']) { $data = $data | Select-Object * -ExcludeProperty Raw }
                     $ws = $name.Substring(0, [math]::Min(31, $name.Length))
@@ -2650,7 +2841,7 @@ $XamlText = @'
                 <Grid.RowDefinitions>
                   <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                   <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <TextBlock Text="Auswertung ausfuehren:" VerticalAlignment="Center"/>
                 <ComboBox x:Name="cmbAnalyzeLocation" Grid.Column="1" Width="250" HorizontalAlignment="Left" Margin="0,3">
@@ -2673,6 +2864,9 @@ $XamlText = @'
                 </ComboBox>
                 <TextBlock Text="Worker-Name aus Dateiname (Regex):" Grid.Row="6" VerticalAlignment="Center"/>
                 <TextBox x:Name="txtWorkerRegex" Grid.Row="6" Grid.Column="1" Width="250" HorizontalAlignment="Left" Margin="0,3" FontFamily="Consolas"/>
+                <TextBlock Text="Gleichzeitige Auswertungen auf Workern:" Grid.Row="7" VerticalAlignment="Center"/>
+                <TextBox x:Name="txtAnalyzeParallel" Grid.Row="7" Grid.Column="1" Width="80" HorizontalAlignment="Left" Margin="0,3"
+                         ToolTip="Auswertung auf dem Worker: so viele Worker werten gleichzeitig aus (begrenzt die Lastspitze auf den Hosts)"/>
               </Grid>
             </GroupBox>
 
@@ -2751,6 +2945,7 @@ $XamlText = @'
 #region GUI laden
 [xml]$xaml = $XamlText
 $window = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+$window.Title = "$($window.Title) · Version $global:DefPerfVersion"
 $ui = @{}
 foreach ($node in $xaml.SelectNodes('//*')) {
     $nameAttr = $node.Attributes | Where-Object { $_.LocalName -eq 'Name' } | Select-Object -First 1
@@ -2775,6 +2970,7 @@ function Get-DefaultSettings {
         UseCredential   = $false
         ThrottleLimit   = 32
         AnalyzeLocation = 'Lokal'
+        AnalyzeParallel = 20
         Top             = 25
         TopPathsDepth   = 4
         TopScans        = 1000
@@ -2793,7 +2989,7 @@ function Get-DefaultSettings {
         ResIntervalSec  = 5
         ResTopN         = 25
         DefenderShareWarn = 15
-        CatDefender     = '^(MsMpEng|MsMpEngCP|MpDefenderCoreService|NisSrv|MpCmdRun|MsSense|SenseCnCProxy|SenseIR|SenseNdr|SenseTVM|SenseCE|SenseSampleUploader|SenseImdsCollector|SenseM365|MpDlpService|MpDlpCmd)$'
+        CatDefender     = '^(MsMpEng.*|MpDefenderCoreService|NisSrv|MpCmdRun|MsSense.*|Sense.+|MpDlp.*)$'
         CatCitrix       = '^(ctx|citrix|wfshell|wfcrun|wfica|pica|brokeragent|cdfsvc|upmsvc|hdx|selfservice|receiver|concentr|redirector|authmansvr|vdaredirector|icast)'
         CatFslogix      = '^frx'
         CatOffice       = '^(winword|excel|powerpnt|outlook|olk|onenote|msaccess|mspub|visio|winproj|lync|teams|ms-teams|msteams|officeclicktorun|onedrive|filecoauth|officesvcmgr)$'
@@ -2839,6 +3035,7 @@ function Set-UiFromSettings {
     $ui.chkUseCredential.IsChecked   = [bool]$s.UseCredential
     $ui.txtThrottle.Text           = "$($s.ThrottleLimit)"
     Select-ComboByTag $ui.cmbAnalyzeLocation $s.AnalyzeLocation
+    $ui.txtAnalyzeParallel.Text    = "$($s.AnalyzeParallel)"
     $ui.txtTop.Text                = "$($s.Top)"
     $ui.txtDepth.Text              = "$($s.TopPathsDepth)"
     $ui.txtTopScans.Text           = "$($s.TopScans)"
@@ -2886,6 +3083,7 @@ function Get-SettingsFromUi {
     $s.UseCredential   = [bool]$ui.chkUseCredential.IsChecked
     $s.ThrottleLimit   = Get-Int $ui.txtThrottle.Text 'Max. parallele Verbindungen' 1 256
     $s.AnalyzeLocation = "$($ui.cmbAnalyzeLocation.SelectedItem.Tag)"
+    $s.AnalyzeParallel = Get-Int $ui.txtAnalyzeParallel.Text 'Gleichzeitige Auswertungen auf Workern' 1 256
     $s.Top             = Get-Int $ui.txtTop.Text 'Top-Eintraege' 1 1000
     $s.TopPathsDepth   = Get-Int $ui.txtDepth.Text 'Pfadtiefe' 1 20
     $s.TopScans        = Get-Int $ui.txtTopScans.Text 'Einzelscans pro Worker' 1 100000
@@ -2912,7 +3110,8 @@ function Get-SettingsFromUi {
     }
     if (-not $s.CatDefender) { $errors.Add('Regex fuer Kategorie Defender darf nicht leer sein.') }
 
-    if ($s.RemoteFolder -notmatch '^[A-Za-z]:\\') { $errors.Add('Ablageordner auf dem Worker muss ein lokaler Pfad sein (z.B. C:\PerfLogs\DefenderPerf).') }
+    $folderError = Test-RemoteFolder $s.RemoteFolder
+    if ($folderError) { $errors.Add($folderError) }
     if ($s.Instance -notmatch '^[\w\-]+$') { $errors.Add('WPR-Instanzname darf nur Buchstaben, Zahlen, - und _ enthalten.') }
     if (-not $s.CollectFolder) { $errors.Add('Sammelordner fehlt.') }
     if ($s.CsvDelimiter.Length -ne 1) { $errors.Add('CSV-Trennzeichen muss genau ein Zeichen sein.') }
@@ -3313,6 +3512,9 @@ $ui.btnStart.Add_Click({
         if ($a -ne 'Yes') { return }
     }
     $msg = "Aufnahme auf $($servers.Count) Server(n) fuer $($s.RecordMinutes) Minuten starten?`n`nAblage: $($s.CollectFolder)"
+    if ($s.AnalyzeLocation -eq 'Lokal' -and $servers.Count -gt 10 -and (Get-Command Get-MpPerformanceReport -ErrorAction SilentlyContinue)) {
+        $msg += "`n`nHinweis: Bei lokaler Auswertung werden die ETL-Dateien von $($servers.Count) Servern nacheinander kopiert und ausgewertet. Das kann Stunden dauern. Schneller: Einstellungen > Auswertung ausfuehren > 'Auf dem Worker (remote)'."
+    }
     if ([System.Windows.MessageBox]::Show($msg, 'Aufnahme starten', 'YesNo', 'Question') -ne 'Yes') { return }
     $cred = Get-Credentials $s; if ($s.UseCredential -and -not $cred) { return }
     try { Save-Settings $s } catch {}
@@ -3580,7 +3782,7 @@ Update-ButtonState
 if (-not (Get-Command Get-MpPerformanceReport -ErrorAction SilentlyContinue)) {
     Write-Log 'Hinweis: Get-MpPerformanceReport ist auf diesem PC nicht verfuegbar – Auswertung nur auf den Workern moeglich.' 'WARN'
 }
-else { Write-Log 'Bereit.' }
+else { Write-Log "Bereit. Tool-Version $global:DefPerfVersion" }
 $timer.Start()
 [void]$window.ShowDialog()
 $timer.Stop()

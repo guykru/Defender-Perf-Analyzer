@@ -1,6 +1,13 @@
 # Tests fuer die reinen Funktionen des Defender Performance Analyzer (ohne Oberflaeche, ohne Remoting).
 # Ausfuehren:  Invoke-Pester ./tests      (Pester 4 oder 5; Installation: Install-Module Pester -Force -SkipPublisherCheck)
 
+# Fuer Tests, die echte Windows-Zugriffsrechte setzen (nur unter Windows mit Administratorrechten, z.B. im CI-Lauf)
+function Test-DpaWindowsAdmin {
+    if ($env:OS -ne 'Windows_NT') { return $false }
+    try { return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
+    catch { return $false }
+}
+
 Describe 'DefenderPerfAnalyzer' {
 
     BeforeAll {
@@ -311,7 +318,9 @@ Describe 'DefenderPerfAnalyzer' {
     Context 'Aufraeumgarantie der Aufnahme (Invoke-RecordingWorkflow, simuliert)' {
         BeforeAll {
             # Remoting wird durch Platzhalter ersetzt, die jeden Aufruf mitschreiben (Funktionen haben Vorrang vor Cmdlets).
-            $global:DpaSim = @{ Calls = (New-Object System.Collections.ArrayList); Unreachable = @(); FailStop = $false; Reports = @{} }
+            $global:DpaSim = @{ Calls = (New-Object System.Collections.ArrayList); Unreachable = @(); FailStop = $false; Reports = @{}; SizeMB = @{}; NoAnswer = @() }
+            $global:DpaSim.CleanupText = ${function:Remote-Cleanup}.ToString()
+            $global:DpaSim.SizeText = ${function:Remote-Size}.ToString()
             $script:CleanupText = ${function:Remote-Cleanup}.ToString()
             $script:StartText = ${function:Remote-Start}.ToString()
             $script:StopText = ${function:Remote-Stop}.ToString()
@@ -330,6 +339,13 @@ Describe 'DefenderPerfAnalyzer' {
                 $names = @($Session | ForEach-Object ComputerName)
                 [void]$global:DpaSim.Calls.Add([pscustomobject]@{ Names = $names; Text = $ScriptBlock.ToString(); Args = @($ArgumentList) })
                 if ($AsJob) { return [pscustomobject]@{ State = 'Completed'; Names = $names } }
+                $text = $ScriptBlock.ToString()
+                if ($text -eq $global:DpaSim.SizeText) {
+                    foreach ($n in $names) { [pscustomobject]@{ PSComputerName = $n; MB = [double]$global:DpaSim.SizeMB[$n] } }
+                }
+                elseif ($text -eq $global:DpaSim.CleanupText) {
+                    foreach ($n in $names) { if ($global:DpaSim.NoAnswer -notcontains $n) { [pscustomobject]@{ PSComputerName = $n; Ok = $true; Meldung = 'Aufnahme abgebrochen' } } }
+                }
             }
             function New-FakeSession { param($Name) [pscustomobject]@{ ComputerName = $Name; State = 'Opened' } }
             function Open-Sessions { param([string[]]$Servers, $Settings, $Credential) foreach ($x in $Servers) { New-FakeSession $x } }
@@ -342,7 +358,7 @@ Describe 'DefenderPerfAnalyzer' {
                 $text = $Block.ToString()
                 [void]$global:DpaSim.Calls.Add([pscustomobject]@{ Names = @($Sessions | ForEach-Object ComputerName); Text = $text; Args = $ArgList })
                 if ($text -eq $script:StartText) {
-                    foreach ($x in $Sessions) { [pscustomobject]@{ PSComputerName = $x.ComputerName; Ok = ($x.ComputerName -ne 'ctx-nostart'); TempTo = $true; Watchdog = $true; FreeMB = 20000; BaseMB = 0; Profil = 'Test'; Meldung = '' } }
+                    foreach ($x in $Sessions) { [pscustomobject]@{ PSComputerName = $x.ComputerName; Ok = ($x.ComputerName -ne 'ctx-nostart'); TempTo = $true; Watchdog = $true; AclOk = ($x.ComputerName -ne 'ctx-noacl'); FreeMB = 20000; BaseMB = 0; Profil = 'Test'; Meldung = '' } }
                 }
                 elseif ($text -eq $script:StopText) {
                     if ($global:DpaSim.FailStop) { throw 'Simulierter Fehler beim Stoppen' }
@@ -380,7 +396,7 @@ Describe 'DefenderPerfAnalyzer' {
             $script:SimError = $null
             function Start-Sleep { $sync.Cancel = $true }
             Invoke-Sim -Servers 'ctx01', 'ctx02', 'ctx-nostart' -Override @{ RecordMinutes = 5 }
-            $c = Get-CleanupCalls
+            $c = @(Get-CleanupCalls)
             $c.Count | Should -Be 1
             ($c[0].Names | Sort-Object) -join ',' | Should -Be 'ctx01,ctx02'      # nicht gestarteter Worker bleibt unberuehrt
             $c[0].Args[2] | Should -Be $true                                      # wpr -cancel
@@ -392,7 +408,7 @@ Describe 'DefenderPerfAnalyzer' {
             $script:SimError = $null
             Invoke-Sim -Servers 'ctx01', 'ctx02'
             "$script:SimError" | Should -Match 'Simulierter Fehler'
-            $c = Get-CleanupCalls
+            $c = @(Get-CleanupCalls)
             $c.Count | Should -Be 1
             @($c[0].Names).Count | Should -Be 2
             $c[0].Args[2] | Should -Be $true
@@ -409,7 +425,7 @@ Describe 'DefenderPerfAnalyzer' {
             $global:DpaSim.Reports = @{ ctx01 = $json; ctx02 = $json }
             $script:SimError = $null
             Invoke-Sim -Servers 'ctx01', 'ctx02'
-            $c = Get-CleanupCalls
+            $c = @(Get-CleanupCalls)
             $c.Count | Should -Be 1
             @($c[0].Names).Count | Should -Be 2
             $c[0].Args[2] | Should -Be $false
@@ -433,7 +449,164 @@ Describe 'DefenderPerfAnalyzer' {
         It 'laesst die ETL-Datei liegen, wenn das Loeschen ausgeschaltet ist' {
             $global:DpaSim.Unreachable = @(); $global:DpaSim.FailStop = $false
             Invoke-Sim -Servers 'ctx01' -Override @{ DeleteRemote = $false }
-            (Get-CleanupCalls).Count | Should -Be 0
+            @(Get-CleanupCalls).Count | Should -Be 0
+        }
+        It 'loescht die ETL-Datei nicht, wenn die Auswertung auf dem Worker fehlgeschlagen ist' {
+            $global:DpaSim.Unreachable = @(); $global:DpaSim.FailStop = $false
+            $json = New-TestReport 1 | ConvertTo-Json -Depth 12 -Compress
+            $global:DpaSim.Reports = @{ ctx01 = $json }       # ctx02 liefert keine Auswertung
+            $script:SimError = $null
+            Invoke-Sim -Servers 'ctx01', 'ctx02'
+            $c = @(Get-CleanupCalls)
+            $c.Count | Should -Be 1
+            ($c[0].Names -join ',') | Should -Be 'ctx01'
+            ($script:SimLog -join "`n") | Should -Match 'ctx02 : ETL wurde weder kopiert noch ausgewertet'
+            "$script:SimError" | Should -Be ''
+            $global:DpaSim.Reports = @{ ctx01 = $json; ctx02 = $json }
+        }
+        It 'warnt, wenn sich die Zugriffsrechte des Ablageordners nicht beschraenken liessen' {
+            $global:DpaSim.Unreachable = @(); $global:DpaSim.FailStop = $false
+            Invoke-Sim -Servers 'ctx-noacl'
+            ($script:SimLog -join "`n") | Should -Match 'Auf 1 Server\(n\) liessen sich die Zugriffsrechte'
+            Invoke-Sim -Servers 'ctx01'
+            ($script:SimLog -join "`n") | Should -Not -Match 'Zugriffsrechte des Ablageordners'
+        }
+        It 'fuehrt einen Worker ueber dem Groessenlimit erst nach bestaetigtem Abbruch als aufgeraeumt' {
+            $global:DpaSim.Calls.Clear()
+            $x = $null
+            while ($sync.Log.TryDequeue([ref]$x)) { }
+            $global:DpaSim.SizeMB = @{ ctx01 = 5000; ctx02 = 5000; ctx03 = 100 }
+            $global:DpaSim.NoAnswer = @('ctx02')
+            $sessions = 'ctx01', 'ctx02', 'ctx03' | ForEach-Object { New-FakeSession $_ }
+            $set = @{ RemoteFolder = 'D:\Trace'; Instance = 'DefenderPerfGui' }
+            $done = @(Invoke-SizeCheck -Sessions $sessions -Settings $set -Limits @{ ctx01 = 4096; ctx02 = 4096; ctx03 = 4096 } -BaseMB @{ ctx01 = 0; ctx02 = 0; ctx03 = 0 })
+            ($done -join ',') | Should -Be 'ctx01'
+            $c = @(Get-CleanupCalls)
+            $c.Count | Should -Be 1
+            (($c[0].Names | Sort-Object) -join ',') | Should -Be 'ctx01,ctx02'
+            $c[0].Args[2] | Should -Be $true
+            $log = @($sync.Log.ToArray()) -join "`n"
+            $log | Should -Match 'ctx02 : Trace groesser als 4096 MB, aber der Abbruch ist nicht bestaetigt'
+            $global:DpaSim.NoAnswer = @()
+        }
+    }
+
+    Context 'Zeitstempel, Export-Schutz und Ablageordner' {
+        It 'rechnet Windows-FILETIME-Werte (Zahl oder Text) in ein Datum um' {
+            $expected = [datetime]'2026-12-01 09:00:00'
+            $ft = $expected.ToFileTime()
+            (ConvertTo-DateTimeSafe $ft)    | Should -Be $expected
+            (ConvertTo-DateTimeSafe "$ft")  | Should -Be $expected
+            (ConvertTo-DateTimeSafe '99999999999999999999') | Should -Be $null
+            (ConvertTo-DateTimeSafe '2026-12-01T09:00:00')  | Should -Be $expected
+        }
+        It 'entschaerft Formeln im Export, ohne die Zeilen der Oberflaeche zu aendern' {
+            $rows = @(
+                [pscustomobject]@{ Key = '=HYPERLINK("http://x","y")'; Wert = 5 }
+                [pscustomobject]@{ Key = 'C:\Users\u1\a.dll'; Wert = -3 }
+                [pscustomobject]@{ Key = '@SUM(A1)'; Wert = 1 }
+                [pscustomobject]@{ Key = '-'; Wert = 0 }
+                [pscustomobject]@{ Key = '-cmd'; Wert = 0 }
+                [pscustomobject]@{ Key = '-5.2'; Wert = 0 }
+            )
+            $out = @(Protect-ExportRows $rows)
+            $out.Count   | Should -Be 6
+            $out[0].Key  | Should -Be "'=HYPERLINK(`"http://x`",`"y`")"
+            $out[1].Key  | Should -Be 'C:\Users\u1\a.dll'
+            $out[1].Wert | Should -Be -3
+            $out[2].Key  | Should -Be "'@SUM(A1)"
+            $out[3].Key  | Should -Be '-'
+            $out[4].Key  | Should -Be "'-cmd"
+            $out[5].Key  | Should -Be '-5.2'
+            $rows[0].Key | Should -Be '=HYPERLINK("http://x","y")'
+        }
+        It 'lehnt Laufwerke, Systemordner und relative Pfade als Ablageordner ab' {
+            (Test-RemoteFolder 'C:\PerfLogs\DefenderPerf') | Should -Be $null
+            (Test-RemoteFolder 'D:\Trace')                 | Should -Be $null
+            (Test-RemoteFolder 'D:\')                      | Should -Not -Be $null
+            (Test-RemoteFolder 'C:\Windows\Temp')          | Should -Not -Be $null
+            (Test-RemoteFolder 'C:\Users\u1\Trace')        | Should -Not -Be $null
+            (Test-RemoteFolder 'C:\PerfLogs')              | Should -Not -Be $null
+            (Test-RemoteFolder 'D:\Trace\..\Windows')      | Should -Not -Be $null
+            (Test-RemoteFolder '\\server\share\x')         | Should -Not -Be $null
+            (Test-RemoteFolder 'Trace')                    | Should -Not -Be $null
+        }
+        It 'gibt den Workern beide Hilfsfunktionen mit (WPR-Profil und Ordnerrechte)' {
+            $text = Get-HelperText
+            { [scriptblock]::Create($text) } | Should -Not -Throw
+            $text | Should -Match 'function Find-MpWprp'
+            $text | Should -Match 'function Protect-RemoteDir'
+        }
+        It 'beschraenkt den Ablageordner auf Administratoren und SYSTEM (nur Windows mit Adminrechten)' -Skip:(-not (Test-DpaWindowsAdmin)) {
+            $dir = Join-Path ([IO.Path]::GetTempPath()) ('dpa-acl-' + [guid]::NewGuid().ToString('N'))
+            try {
+                $r = Protect-RemoteDir -Path $dir
+                $r.Ok    | Should -Be $true
+                $r.AclOk | Should -Be $true
+                $acl = Get-Acl -LiteralPath $dir
+                $acl.AreAccessRulesProtected | Should -Be $true
+                $sids = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique)
+                ($sids -join ',') | Should -Be 'S-1-5-18,S-1-5-32-544'
+                # Ein zweiter Aufruf auf dem vorhandenen Ordner bleibt erfolgreich, und Dateien lassen sich weiter anlegen
+                (Protect-RemoteDir -Path $dir).AclOk | Should -Be $true
+                Set-Content -LiteralPath (Join-Path $dir 'x.txt') -Value 'x'
+                (Test-Path -LiteralPath (Join-Path $dir 'x.txt')) | Should -Be $true
+            }
+            finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+        It 'lehnt einen Ablageordner ab, der ein Verweis (Junction) ist (nur Windows mit Adminrechten)' -Skip:(-not (Test-DpaWindowsAdmin)) {
+            $base = Join-Path ([IO.Path]::GetTempPath()) ('dpa-jn-' + [guid]::NewGuid().ToString('N'))
+            $target = Join-Path $base 'ziel'
+            $link = Join-Path $base 'verweis'
+            try {
+                $null = New-Item -ItemType Directory -Path $target -Force
+                $null = & cmd.exe /c mklink /J "$link" "$target"
+                $r = Protect-RemoteDir -Path (Join-Path $link 'DefenderPerf')
+                $r.Ok      | Should -Be $false
+                $r.Meldung | Should -Match 'Verweis'
+                (Test-Path -LiteralPath (Join-Path $target 'DefenderPerf')) | Should -Be $false
+            }
+            finally {
+                if (Test-Path -LiteralPath $link) { $null = & cmd.exe /c rmdir "$link" }
+                Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
+    Context 'Ressourcenmessung: Mindestlast und unvollstaendige Messung' {
+        BeforeAll {
+            function New-ResData {
+                # $LoadCores: belegte Kerne (von 16), davon Defender 30 Prozent
+                param([double]$LoadCores)
+                $el = 50e7
+                $total = $LoadCores * $el
+                $tot = [pscustomobject]@{ Final = $false; Cores = 16; Samples = 10; Elapsed100ns = $el; TotalCpu = $total; TotalIo = 100MB; TotalWsAvg = 1000MB; OwnCpu = 0; UnattributedCpu = 0; ProcessCount = 2 }
+                $cats = @(
+                    [pscustomobject]@{ Kategorie = 'Defender'; Cpu = $total * 0.3; Io = 10MB; WsAvg = 300MB }
+                    [pscustomobject]@{ Kategorie = 'Browser'; Cpu = $total * 0.7; Io = 90MB; WsAvg = 700MB }
+                )
+                $procs = @(
+                    [pscustomobject]@{ Name = 'chrome'; Kategorie = 'Browser'; Cpu = $total * 0.7; Io = 90MB; WsAvg = 700MB; MaxCpuPct = 20; MaxInst = 2 }
+                    [pscustomobject]@{ Name = 'MsMpEng'; Kategorie = 'Defender'; Cpu = $total * 0.3; Io = 10MB; WsAvg = 300MB; MaxCpuPct = 5; MaxInst = 1 }
+                )
+                @{ Tot = $tot; Procs = $procs; Cats = $cats }
+            }
+        }
+        It 'warnt bei hohem Defender-Anteil nur ab der Mindestlast' {
+            # leer: 0.8 von 16 Kernen = 5 Prozent Gesamtlast; voll: 8 von 16 Kernen = 50 Prozent
+            $r = Build-ResourceResults -Data @{ 'leer.dom' = (New-ResData 0.8); 'voll.dom' = (New-ResData 8) } -Ticks @() -Settings $script:Settings -CatNames $script:CatNames -Errors @{}
+            $leer = $r.Summary | Where-Object Worker -eq 'LEER'
+            $voll = $r.Summary | Where-Object Worker -eq 'VOLL'
+            $leer.Defender_Anteil_CPU_Prozent | Should -Be 30
+            $leer.Bewertung | Should -Be 'OK'
+            $voll.Bewertung | Should -Be 'Warnung'
+            $r.Hints | Should -Match 'VOLL: Defender-Anteil'
+            $r.Hints | Should -Match 'deshalb keine Warnung\): LEER'
+        }
+        It 'nennt Worker mit unvollstaendiger Messung in den Hinweisen' {
+            $r = Build-ResourceResults -Data @{ 'a.dom' = (New-ResData 8); 'b.dom' = (New-ResData 8) } -Ticks @() -Settings $script:Settings -CatNames $script:CatNames -Errors @{} -Incomplete @{ 'b.dom' = $true }
+            ($r.Incomplete -join ',') | Should -Be 'B'
+            $r.Hints | Should -Match 'Messung unvollstaendig.*: B\.'
         }
     }
 
