@@ -1,0 +1,34 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pester:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    name: Pester (${{ matrix.shell }})
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pester 4.10.1 installieren
+        shell: ${{ matrix.shell }}
+        run: |
+          [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module Pester -RequiredVersion 4.10.1 -Force -SkipPublisherCheck -Scope CurrentUser
+      - name: Tests ausfuehren
+        shell: ${{ matrix.shell }}
+        run: |
+          Import-Module Pester -RequiredVersion 4.10.1
+          "PowerShell $($PSVersionTable.PSVersion)"
+          $r = Invoke-Pester ./tests -PassThru
+          "Bestanden: $($r.PassedCount), fehlgeschlagen: $($r.FailedCount), uebersprungen: $($r.SkippedCount)"
+          if ($r.FailedCount -gt 0) { exit 1 }
