@@ -396,7 +396,7 @@ Describe 'DefenderPerfAnalyzer' {
             $script:SimError = $null
             function Start-Sleep { $sync.Cancel = $true }
             Invoke-Sim -Servers 'ctx01', 'ctx02', 'ctx-nostart' -Override @{ RecordMinutes = 5 }
-            $c = Get-CleanupCalls
+            $c = @(Get-CleanupCalls)
             $c.Count | Should -Be 1
             ($c[0].Names | Sort-Object) -join ',' | Should -Be 'ctx01,ctx02'      # nicht gestarteter Worker bleibt unberuehrt
             $c[0].Args[2] | Should -Be $true                                      # wpr -cancel
@@ -408,7 +408,7 @@ Describe 'DefenderPerfAnalyzer' {
             $script:SimError = $null
             Invoke-Sim -Servers 'ctx01', 'ctx02'
             "$script:SimError" | Should -Match 'Simulierter Fehler'
-            $c = Get-CleanupCalls
+            $c = @(Get-CleanupCalls)
             $c.Count | Should -Be 1
             @($c[0].Names).Count | Should -Be 2
             $c[0].Args[2] | Should -Be $true
@@ -425,7 +425,7 @@ Describe 'DefenderPerfAnalyzer' {
             $global:DpaSim.Reports = @{ ctx01 = $json; ctx02 = $json }
             $script:SimError = $null
             Invoke-Sim -Servers 'ctx01', 'ctx02'
-            $c = Get-CleanupCalls
+            $c = @(Get-CleanupCalls)
             $c.Count | Should -Be 1
             @($c[0].Names).Count | Should -Be 2
             $c[0].Args[2] | Should -Be $false
@@ -449,7 +449,7 @@ Describe 'DefenderPerfAnalyzer' {
         It 'laesst die ETL-Datei liegen, wenn das Loeschen ausgeschaltet ist' {
             $global:DpaSim.Unreachable = @(); $global:DpaSim.FailStop = $false
             Invoke-Sim -Servers 'ctx01' -Override @{ DeleteRemote = $false }
-            (Get-CleanupCalls).Count | Should -Be 0
+            @(Get-CleanupCalls).Count | Should -Be 0
         }
         It 'loescht die ETL-Datei nicht, wenn die Auswertung auf dem Worker fehlgeschlagen ist' {
             $global:DpaSim.Unreachable = @(); $global:DpaSim.FailStop = $false
@@ -457,7 +457,7 @@ Describe 'DefenderPerfAnalyzer' {
             $global:DpaSim.Reports = @{ ctx01 = $json }       # ctx02 liefert keine Auswertung
             $script:SimError = $null
             Invoke-Sim -Servers 'ctx01', 'ctx02'
-            $c = Get-CleanupCalls
+            $c = @(Get-CleanupCalls)
             $c.Count | Should -Be 1
             ($c[0].Names -join ',') | Should -Be 'ctx01'
             ($script:SimLog -join "`n") | Should -Match 'ctx02 : ETL wurde weder kopiert noch ausgewertet'
@@ -481,7 +481,7 @@ Describe 'DefenderPerfAnalyzer' {
             $set = @{ RemoteFolder = 'D:\Trace'; Instance = 'DefenderPerfGui' }
             $done = @(Invoke-SizeCheck -Sessions $sessions -Settings $set -Limits @{ ctx01 = 4096; ctx02 = 4096; ctx03 = 4096 } -BaseMB @{ ctx01 = 0; ctx02 = 0; ctx03 = 0 })
             ($done -join ',') | Should -Be 'ctx01'
-            $c = Get-CleanupCalls
+            $c = @(Get-CleanupCalls)
             $c.Count | Should -Be 1
             (($c[0].Names | Sort-Object) -join ',') | Should -Be 'ctx01,ctx02'
             $c[0].Args[2] | Should -Be $true
